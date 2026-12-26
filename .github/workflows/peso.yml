@@ -1,0 +1,57 @@
+name: Medir o peso do app
+# temporary: measures the idle app on Windows, for the versions listed in .bench/refs. Not meant for main
+on:
+  push:
+    branches: [claude/medicao-peso]
+permissions:
+  contents: read
+jobs:
+  refs:
+    runs-on: ubuntu-latest
+    outputs:
+      refs: ${{ steps.r.outputs.refs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: echo "refs=$(jq -Rnc '[inputs|select(length>0)]' .bench/refs)" >> $GITHUB_OUTPUT
+  measure:
+    needs: refs
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJson(needs.refs.outputs.refs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: bench }
+      - uses: actions/checkout@v4
+        with: { path: app, ref: "${{ matrix.ref }}" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.403 }
+      - name: Build
+        shell: bash
+        working-directory: app
+        run: |
+          dotnet build RePlays.csproj -c Release -o ../out/app -clp:ErrorsOnly
+          mkdir -p ../out/app/Resources && cp -r Resources/. ../out/app/Resources/
+      - name: Tests on Windows
+        if: contains(matrix.ref, 'claude/')
+        continue-on-error: true
+        shell: bash
+        working-directory: app
+        run: dotnet test Tests/RePlays.Tests 2>&1 | grep -v SKIP | tail -40
+      - name: libobs
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          id=$(gh api repos/$GITHUB_REPOSITORY/releases/tags/libobs --jq '.assets|sort_by(.created_at)|last|.id')
+          gh api -H "Accept: application/octet-stream" repos/$GITHUB_REPOSITORY/releases/assets/$id > obs.zip
+          7z x obs.zip -oout/app -y > /dev/null; ls out/app | head -80
+      - name: Measure
+        shell: pwsh
+        run: ./bench/.bench/measure.ps1 -App "$pwd/out/app"
+      - name: Log of the app
+        if: always()
+        shell: bash
+        run: cat out/cfg/logs.txt | cut -c1-260 | head -400
