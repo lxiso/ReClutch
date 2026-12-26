@@ -978,19 +978,13 @@ namespace RePlays.Utils {
         }
 
         public static void PurgeTempVideos() {
-            var tempVideos = Directory.GetFiles(GetTempFolder(), "*.mp4*", SearchOption.AllDirectories);
-
-            if (tempVideos.Length == 0) return;
-
-            Logger.WriteLine("Purging temporary video files");
-
-            foreach (string video in tempVideos) {
-                try {
-                    File.Delete(video);
-                }
-                catch (Exception e) {
-                    Logger.WriteLine(string.Format("Failed to delete video {0} : {1}", video, e));
-                }
+            try {
+                var storage = SettingsService.Settings.storageSettings;
+                int deleted = TempVideoCleaner.Clean(StorageSettings.DefaultTempFolder, storage.tempSaveDir, storage.videoSaveDir, line => Logger.WriteLine(line));
+                if (deleted > 0) Logger.WriteLine($"Purged {deleted} temporary video files");
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Failed to purge the temporary videos: " + e.Message);
             }
         }
 
