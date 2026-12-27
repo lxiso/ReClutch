@@ -159,6 +159,8 @@ namespace RePlays {
 #if WINDOWS
             ScreenSize.UpdateMaximumScreenResolution();
 
+            // without it an error in the window opens a dialog over the game that offers to close the application
+            Application.ThreadException += (_, error) => Logger.WriteLine("Error in the window: " + error.Exception);
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

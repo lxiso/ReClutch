@@ -18,7 +18,7 @@ namespace RePlays.Classes.Utils {
     public static class WebServer {
         static IWebHost server;
         static bool isRunning;
-        static List<WebSocket> activeSockets = [];
+        static readonly List<WebSocket> activeSockets = [];
         const int Port = RePlays.Identity.AppIdentity.WebServerPort;
 
         // made on every run and kept in memory only. The interface gets it when it is loaded (GetRePlaysURI), the web
@@ -82,8 +82,14 @@ namespace RePlays.Classes.Utils {
                     app.Use(async (context, next) => {
                         if (context.Request.Path == "/ws" && context.WebSockets.IsWebSocketRequest) {
                             var webSocket = await context.WebSockets.AcceptWebSocketAsync();
-                            activeSockets.Add(webSocket);
-                            await HandleWebSocket(context, webSocket);
+                            lock (activeSockets) activeSockets.Add(webSocket);
+                            try {
+                                await HandleWebSocket(context, webSocket);
+                            }
+                            finally {
+                                // however it ended: one that was cut off is not written to any more
+                                lock (activeSockets) activeSockets.Remove(webSocket);
+                            }
                         }
                         else await next();
                     });
@@ -100,7 +106,7 @@ namespace RePlays.Classes.Utils {
         }
 
         public static List<WebSocket> GetActiveSockets() {
-            return [.. activeSockets];
+            lock (activeSockets) return [.. activeSockets];
         }
 
         private static async Task HandleWebSocket(HttpContext _, WebSocket webSocket) {
@@ -117,7 +123,6 @@ namespace RePlays.Classes.Utils {
                 }
                 else if (result.MessageType == WebSocketMessageType.Close) {
                     await webSocket.CloseAsync(result.CloseStatus.Value, result.CloseStatusDescription, CancellationToken.None);
-                    activeSockets.Remove(webSocket);
                 }
             }
         }
