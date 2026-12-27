@@ -27,12 +27,20 @@ export interface AudioStream {
 export const TRACK_KINDS = ['combined', 'output', 'input', 'application'] as const;
 export type TrackKind = (typeof TRACK_KINDS)[number];
 
+// what the host calls the device that Windows uses: a name for its files, not for who reads it
+const DEFAULT_DEVICE = 'Default Device';
+export const deviceName = (t: TFunction, device: { deviceId?: string; deviceLabel: string }): string =>
+  device.deviceId === 'default' || device.deviceLabel === DEFAULT_DEVICE
+    ? t('deviceDefault')
+    : device.deviceLabel;
+
 // the name of a track: what the recorder says it holds, then the title in the file, then its number
 export function trackName(stream: AudioStream, t: TFunction): string {
   if (stream.kind === 'combined') return t('audioTrackCombined');
   // the speakers and the microphone may have one name (both are "Default Device" until the user picks a device)
-  if (stream.label && stream.kind === 'output') return t('audioTrackOutput', { name: stream.label });
-  if (stream.label && stream.kind === 'input') return t('audioTrackInput', { name: stream.label });
+  const name = stream.label === DEFAULT_DEVICE ? t('deviceDefault') : stream.label;
+  if (name && stream.kind === 'output') return t('audioTrackOutput', { name });
+  if (name && stream.kind === 'input') return t('audioTrackInput', { name });
   return stream.label ?? stream.title ?? t('audioTrackN', { n: stream.index + 1 });
 }
 

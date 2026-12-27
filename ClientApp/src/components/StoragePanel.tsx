@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatBytes } from '../helpers/utils';
+import { formatBytes, recordingName } from '../helpers/utils';
 import { useLibraryMutations } from '../helpers/libraryMutate';
 import { useLibraryStorage, RetentionPreview, RootOverview } from '../helpers/libraryStorage';
 import { LIBRARY_CHANGED_DEBOUNCE_MS, parseLibraryChanged } from '../helpers/libraryChanged';
@@ -70,8 +70,14 @@ export const LowDiskNotice: React.FC<{
   );
 };
 
+// why the cleanup takes a recording, and why it leaves others alone (Classes/Library/RetentionPlanner.cs)
+const REASONS: Record<string, string> = { age: 'storageReasonAge', space: 'storageReasonSpace' };
+const PROTECTED: Record<string, string> = Object.fromEntries(
+  ['Favorite', 'External', 'ProtectedImported', 'InProgress', 'RecentlyWritten', 'ReferencedByProject', 'InAlbum', 'NotCandidateKind', 'Offline', 'Unreadable'].map((x) => [x, `storageKept${x}`]),
+);
+
 export const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => void; onCancel: () => void; running: boolean }> = ({ preview, onRun, onCancel, running }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const nothing = preview.items.length === 0 && preview.trashPurges === 0;
   return (
     <div className='flex flex-col gap-2 rounded-lg bg-panel p-3' aria-label={t('storagePreviewTitle')}>
@@ -83,8 +89,7 @@ export const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => voi
           <ul className='text-sm max-h-48 overflow-y-auto'>
             {preview.items.map((i) => (
               <li key={i.id}>
-                {i.game ? `${i.game}/` : ''}
-                {i.name} · {formatBytes(i.size)} · {i.action === 'Trash' ? t('storageActionTrash') : t('storageActionDelete')} ({i.reason})
+                {recordingName(i, i18n.language)} · {formatBytes(i.size)} · {i.action === 'Trash' ? t('storageActionTrash') : t('storageActionDelete')} ({t(REASONS[i.reason] ?? i.reason)})
               </li>
             ))}
           </ul>
@@ -100,7 +105,7 @@ export const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => voi
       )}
       {Object.keys(preview.protected).length > 0 && (
         <span className='text-sm text-muted'>
-          {t('storageProtected')}: {Object.entries(preview.protected).map(([reason, n]) => `${reason} ${n}`).join(', ')}
+          {t('storageProtected')}: {Object.entries(preview.protected).map(([reason, n]) => `${t(PROTECTED[reason] ?? reason)} (${n})`).join(', ')}
         </span>
       )}
       <div className='flex flex-row flex-wrap gap-2'>
@@ -248,7 +253,9 @@ export const StoragePanel: React.FC = () => {
               })}
             </li>
           )}
-          <li>{t('storageProtectedFavorites', { count: overview.protected.items, size: formatBytes(overview.protected.bytes) })}</li>
+          {overview.protected.items > 0 && (
+            <li>{t('storageProtectedFavorites', { count: overview.protected.items, size: formatBytes(overview.protected.bytes) })}</li>
+          )}
         </ul>
       )}
       {retrying && (
@@ -269,15 +276,19 @@ export const StoragePanel: React.FC = () => {
             {trash.items.map((row) => (
               <li key={row.trashId} className='flex flex-row gap-3 items-center'>
                 <span className='flex-1'>
-                  {row.game ? `${row.game}/` : ''}
-                  {row.name} · {formatBytes(row.size)} · {new Date(row.trashedUtc).toLocaleDateString()}
+                  <span className='block font-medium' title={row.name}>
+                    {recordingName(row, i18n.language)}
+                  </span>
+                  <span className='text-[13px] text-muted'>
+                    {formatBytes(row.size)} · {t('storageTrashedOn', { date: new Date(row.trashedUtc).toLocaleDateString(i18n.language) })}
+                  </span>
                 </span>
                 <button type='button' className='btn px-3 py-1.5' disabled={mutations.busy} onClick={() => mutations.mutate('restore', [row.trashId])}>
                   {t('storageRestore')}
                 </button>
                 {confirmPurge === row.trashId ? (
                   <span role='alertdialog' className='flex flex-row gap-3 items-center'>
-                    <span>{t('storagePurgeConfirm', { name: row.name, size: formatBytes(row.size) })}</span>
+                    <span>{t('storagePurgeConfirm', { name: recordingName(row, i18n.language), size: formatBytes(row.size) })}</span>
                     <button
                       type='button'
                       className='btn px-3 py-1.5'
