@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { MontageClip, lengthOf, locate, overlapOf, previewVolume, startOf, totalOf } from './montage';
 
 // The preview of a montage: two <video> elements that take turns. One plays an excerpt while the other waits, already on the
@@ -13,15 +13,58 @@ type Slot = 0 | 1;
 const frame = (el: HTMLVideoElement, clip: MontageClip) =>
   Object.assign(el.style, { objectFit: clip.crop === null ? 'contain' : 'cover', objectPosition: `${(clip.crop ?? 0.5) * 100}% ${(clip.crop ?? 0.5) * 100}%` });
 
+// where the preview is, for who follows it. It moves with every frame while the preview plays, so it is not state of the page: only
+// what shows it is drawn again
+export interface PlaybackClock {
+  subscribe: (listener: () => void) => () => void;
+  // a moment of the montage, and the same one as a moment of the video of the excerpt
+  position: () => number;
+  at: () => number;
+}
+
+// something told from the clock: who uses it is drawn again only when the answer is another
+export function useClock<T extends string | number | boolean>(clock: PlaybackClock, read: (clock: PlaybackClock) => T): T {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const value = read(clock);
+  const latest = useRef({ read, value });
+  latest.current = { read, value };
+  useEffect(() => {
+    const check = () => {
+      if (latest.current.read(clock) !== latest.current.value) redraw();
+    };
+    // it may have moved between the drawing and now
+    check();
+    return clock.subscribe(check);
+  }, [clock]);
+  return value;
+}
+
 export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip) => string | null, master = 1) {
   const videos = [useRef<HTMLVideoElement>(null), useRef<HTMLVideoElement>(null)];
   const [slot, setSlot] = useState<Slot>(0);
   const [playing, setPlaying] = useState(false);
-  // where the preview is: an excerpt, and a moment of its video
-  const [cursor, setCursor] = useState<{ key: string; at: number } | null>(null);
+  // the excerpt the preview is on. The moment of its video is in the clock
+  const [current, setCurrent] = useState<string | null>(null);
   // master: how loud the whole preview is, which changes nothing in the project. dissolving: the next excerpt already plays, over this one
-  const live = useRef({ clips, addressOf, slot, cursor, playing, master, dissolving: false });
+  const live = useRef({ clips, addressOf, slot, cursor: null as { key: string; at: number } | null, playing, master, dissolving: false });
   live.current = { ...live.current, clips, addressOf, master };
+
+  const [clock] = useState<PlaybackClock & { tell: () => void }>(() => {
+    const listeners = new Set<() => void>();
+    return {
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      tell: () => listeners.forEach((listener) => listener()),
+      at: () => live.current.cursor?.at ?? 0,
+      position: () => {
+        const { clips, cursor } = live.current;
+        const index = clips.findIndex((c) => c.key === cursor?.key);
+        return index < 0 ? 0 : startOf(clips, index) + Math.min(lengthOf(clips[index]), Math.max(0, cursor!.at - clips[index].start));
+      },
+    };
+  });
 
   const element = (which: Slot) => videos[which].current;
 
@@ -69,7 +112,8 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
 
   const move = (key: string, at: number) => {
     live.current.cursor = { key, at };
-    setCursor(live.current.cursor);
+    setCurrent(key);
+    clock.tell();
   };
 
   const stop = useCallback(() => {
@@ -114,7 +158,8 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
       if (now) {
         stop();
         live.current.cursor = null;
-        setCursor(null);
+        setCurrent(null);
+        clock.tell();
       }
       return;
     }
@@ -209,7 +254,6 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clips, master]);
 
-  const index = clips.findIndex((c) => c.key === cursor?.key);
-  const position = index < 0 ? 0 : startOf(clips, index) + Math.min(lengthOf(clips[index]), Math.max(0, cursor!.at - clips[index].start));
-  return { videos, slot, playing, index, at: cursor?.at ?? 0, position, total: totalOf(clips), toggle, seek, show, stop };
+  const index = clips.findIndex((c) => c.key === current);
+  return { videos, slot, playing, index, clock, total: totalOf(clips), toggle, seek, show, stop };
 }
