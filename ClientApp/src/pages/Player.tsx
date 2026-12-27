@@ -50,6 +50,7 @@ import {
   totalLength,
   undo,
 } from '../helpers/cutEditing';
+import ShortcutList from '../components/ShortcutList';
 import UploadModal from '../components/UploadModal';
 import Bookmark from '../components/Bookmark';
 import { BookmarkType } from '../helpers/bookmarkType';
@@ -109,6 +110,9 @@ const isTextField = (el: EventTarget | null) => {
   return !!e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.isContentEditable === true);
 };
 
+// what the space presses when it has the focus (a cut and a marker do nothing with it)
+const buttonOf = (el: EventTarget | null) => (el as HTMLElement | null)?.closest?.<HTMLElement>('button, a, summary') ?? null;
+
 // the times of a cut for a screen reader and for the label over a cut that is dragged
 const sec = (n: number) => `${round3(n)}s`;
 
@@ -136,6 +140,9 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const targetSeekElement = useRef<HTMLDivElement>(null);
   const sideElement = useRef<HTMLElement>(null);
   const [paused, setPaused] = useState(true);
+  const [muted, setMuted] = useState(false);
+  // the address that could not be played, so that another video starts without the notice
+  const [failedSource, setFailedSource] = useState<string | null>(null);
   const mutations = useLibraryMutations();
   // what the user chose here, until the list comes with it
   const [favoritePick, setFavoritePick] = useState<{ id?: string; value: boolean } | null>(null);
@@ -355,8 +362,49 @@ export const Player: React.FC<Props> = ({ videos }) => {
     contextMenuCtx?.setPosition({ x: e.pageX, y: e.pageY });
   }
 
+  function changeVolume(percent: number) {
+    const volume = Math.min(100, Math.max(0, percent));
+    localStorage.setItem(VOLUME_KEY, String(volume));
+    if (volumeSliderElement.current) volumeSliderElement.current.value = String(volume);
+    if (videoElement.current) {
+      videoElement.current.volume = volume / 100;
+      videoElement.current.muted = false;
+    }
+  }
+
+  function showShortcuts() {
+    modalCtx?.setData({
+      title: t('shortcutsTitle'),
+      context: <ShortcutList />,
+      wide: true,
+    });
+    modalCtx?.setConfirm(() => {});
+    modalCtx?.setOpen(true);
+  }
+
+  // the keys that do one thing, whatever has the focus
+  const KEYS: Record<string, () => void> = {
+    ' ': togglePlay,
+    s: splitNow,
+    c: addNow,
+    m: handleAddBookmark,
+    '?': showShortcuts,
+    ArrowLeft: () => skip(-5),
+    ArrowRight: () => skip(5),
+    ArrowUp: () => changeVolume(Number(volumeSliderElement.current?.value ?? 50) + 5),
+    ArrowDown: () => changeVolume(Number(volumeSliderElement.current?.value ?? 50) - 5),
+    Home: () => skip(-Infinity),
+    End: () => skip(Infinity),
+  };
+  function keyNow(e: KeyboardEvent): boolean {
+    const action = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!action) return false;
+    action();
+    return true;
+  }
+
   selectedRef.current = selectedId;
-  api.current = { undoNow, redoNow, splitNow, deleteNow, nudge, dragTo, endDrag, startDrag, askDelete, addNow, boundsNow };
+  api.current = { keyNow, jumpRelativeMarker, undoNow, redoNow, splitNow, deleteNow, nudge, dragTo, endDrag, startDrag, askDelete, addNow, boundsNow };
 
   useEffect(() => {
     var seekDragging = false;
@@ -382,15 +430,18 @@ export const Player: React.FC<Props> = ({ videos }) => {
         e.preventDefault();
         return api.current.nudge(Number(cutElement.getAttribute('data-cut')), e);
       }
-      if (!mod && !e.altKey && key === 's') return api.current.splitNow();
       if (!mod && !e.altKey && e.key === 'Delete') {
         const id = cutElement ? Number(cutElement.getAttribute('data-cut')) : null;
         return api.current.deleteNow(id ?? selectedRef.current);
       }
-      if (e.key === ' ')
-        videoElement.current?.paused ? videoElement.current?.play() : videoElement.current?.pause();
-      if (e.key === 'ArrowLeft') videoElement.current!.currentTime -= 5;
-      if (e.key === 'ArrowRight') videoElement.current!.currentTime += 5;
+      if (mod && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        return api.current.jumpRelativeMarker(e.key === 'ArrowLeft' ? -1 : 1);
+      }
+      // a button that was reached with the Tab key (one that was clicked lets the focus go)
+      if (e.key === ' ' && buttonOf(e.target)) return;
+      // held down, only what moves goes on
+      if (!mod && !e.altKey && (!e.repeat || e.key.startsWith('Arrow')) && api.current.keyNow(e)) return e.preventDefault();
       // e.code is used so shift + , / . still matches (e.key would be < / > on most layouts)
       if (e.code === 'Comma' || e.code === 'Period') {
         let direction = e.code === 'Comma' ? -1 : 1;
@@ -481,7 +532,13 @@ export const Player: React.FC<Props> = ({ videos }) => {
       }
     }
 
+    // a button keeps the focus after a click, and the space would press it again instead of playing the video
+    function handleOnClick(e: MouseEvent) {
+      if (e.detail > 0) buttonOf(e.target)?.blur();
+    }
+
     document.addEventListener('keydown', handleOnKeyDown);
+    document.addEventListener('click', handleOnClick);
     document.addEventListener('mousedown', handleOnMouseDown);
     document.addEventListener('mousemove', handleOnMouseMove);
     document.addEventListener('mouseup', handleOnMouseUp);
@@ -489,6 +546,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
 
     return () => {
       document.removeEventListener('keydown', handleOnKeyDown);
+      document.removeEventListener('click', handleOnClick);
       document.removeEventListener('mousedown', handleOnMouseDown);
       document.removeEventListener('mousemove', handleOnMouseMove);
       document.removeEventListener('mouseup', handleOnMouseUp);
@@ -639,7 +697,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
     if (external) return;
     contextMenuCtx?.setItems([
       {
-        name: 'Delete',
+        name: t('markerDelete'),
         onClick: () => {
           let newBookmarks = bookmarks.slice();
 
@@ -781,6 +839,16 @@ export const Player: React.FC<Props> = ({ videos }) => {
     else videoElement.current?.pause();
   }
 
+  function skip(seconds: number) {
+    const element = videoElement.current;
+    if (element) element.currentTime = Math.min(Math.max(element.currentTime + seconds, 0), durationNow());
+  }
+
+  const showFile = () =>
+    hasId
+      ? postMessage('LibraryShowInFolder', { id: current!.id })
+      : postMessage('ShowInFolder', { filePath: `${game}/${video}` });
+
   function selectCut(cut: Cut) {
     setSelectedId(cut.id);
     if (!videoElement.current) return;
@@ -806,6 +874,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
     });
   }
 
+  const source = current?.mediaUrl ?? `${folder}/${game}/${video}`;
+  // it left the library while it was open, or the address is an old one. An empty list is one that did not arrive yet
+  const gone = !current && videos.length > 0;
+  const failed = gone || failedSource === source;
   const length = durationNow();
   const back = videoType === 'Clips' ? '/clips' : '/';
   const favorite = favoritePick && favoritePick.id === current?.id ? favoritePick.value : current?.favorite === true;
@@ -842,8 +914,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
           <video
             ref={videoElement}
             className='absolute inset-0 h-full w-full object-contain'
-            src={current?.mediaUrl ?? `${folder}/${game}/${video}`}
+            src={source}
             onLoadedMetadata={handleVideoLoad}
+            onError={() => setFailedSource(source)}
+            onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
             onTimeUpdate={handleVideoPlaying}
             onPlay={() => setPaused(false)}
             onPause={() => {
@@ -851,6 +925,41 @@ export const Player: React.FC<Props> = ({ videos }) => {
               setPlaybackClips(-1);
             }}
           />
+          {failed && (
+            <div
+              role='alert'
+              className='dark absolute inset-0 flex cursor-default flex-col items-center justify-center gap-2 bg-black p-6 text-center text-ink'
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className='text-lg font-semibold'>{t(gone ? 'playerGoneTitle' : 'playerFailedTitle')}</h2>
+              <p className='max-w-md text-sm leading-6 text-muted'>{t(gone ? 'playerGone' : 'playerFailed')}</p>
+              <div className='mt-2 flex flex-wrap justify-center gap-2'>
+                {gone ? (
+                  <Link to={back} className='btn'>
+                    {t('playerBack')}
+                  </Link>
+                ) : (
+                  <>
+                    <button
+                      type='button'
+                      className='btn'
+                      onClick={() => {
+                        setFailedSource(null);
+                        videoElement.current?.load();
+                      }}
+                    >
+                      {t('playerTryAgain')}
+                    </button>
+                    {current && (
+                      <button type='button' className='btn' onClick={showFile}>
+                        {t('componentsCardItem02')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         <aside
@@ -890,11 +999,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 icon='folder'
                 className='text-muted'
                 label={t('componentsCardItem02')}
-                onClick={() =>
-                  hasId
-                    ? postMessage('LibraryShowInFolder', { id: current.id })
-                    : postMessage('ShowInFolder', { filePath: `${game}/${video}` })
-                }
+                onClick={showFile}
               />
             )}
             {videoType === 'Clips' && !external && (
@@ -1010,14 +1115,18 @@ export const Player: React.FC<Props> = ({ videos }) => {
           <IconButton
             icon='rewind'
             label={t('playerItem03')}
-            onClick={() => (videoElement.current!.currentTime -= 5)}
+            onClick={() => skip(-5)}
           />
           <span className='px-2 text-base'>
             <span className='font-semibold'>{secondsToHHMMSS(currentTime || 0)}</span>
             <span className='text-muted'> / {secondsToHHMMSS(length || 0)}</span>
           </span>
-          <label className='flex items-center gap-2 px-1' title={t('playerItem05')}>
-            <Icon name='volume' />
+          <span className='flex items-center pr-1'>
+            <IconButton
+              icon={muted ? 'muted' : 'volume'}
+              label={t(muted ? 'playerUnmute' : 'playerMute')}
+              onClick={() => videoElement.current && (videoElement.current.muted = !videoElement.current.muted)}
+            />
             <input
               ref={volumeSliderElement}
               type='range'
@@ -1027,14 +1136,12 @@ export const Player: React.FC<Props> = ({ videos }) => {
               className='w-20'
               aria-label={t('playerItem05')}
               defaultValue={localStorage.getItem(VOLUME_KEY) ?? 50}
-              onChange={(e) => {
-                localStorage.setItem(VOLUME_KEY, e.target.value);
-                if (videoElement.current) videoElement.current.volume = parseInt(e.target.value) / 100;
-              }}
+              title={t('playerItem05')}
+              onChange={(e) => changeVolume(parseInt(e.target.value))}
               // the keys go back to the video
               onPointerUp={(e) => e.currentTarget.blur()}
             />
-          </label>
+          </span>
           <select
             aria-label={t('playerItem04')}
             title={t('playerItem04')}
@@ -1055,6 +1162,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           <IconButton
             icon='back'
             label={t('markerPrevious')}
+            title={`${t('markerPrevious')} (Ctrl + ←)`}
             disabled={bookmarks.length === 0}
             onClick={() => jumpRelativeMarker(-1)}
           />
@@ -1074,23 +1182,33 @@ export const Player: React.FC<Props> = ({ videos }) => {
           <IconButton
             icon='next'
             label={t('markerNext')}
+            title={`${t('markerNext')} (Ctrl + →)`}
             disabled={bookmarks.length === 0}
             onClick={() => jumpRelativeMarker(1)}
           />
           <div className='ml-auto flex flex-wrap items-center gap-x-1' role='toolbar' aria-label={t('cutToolbar')}>
             <button
               type='button'
-              title={t('playerItem09')}
+              title={`${t('playerMark')} (M)`}
+              aria-keyshortcuts='M'
+              aria-label={t('playerMark')}
               className='btn btn-quiet h-10 px-3'
               disabled={external}
               onClick={() => handleAddBookmark()}
             >
               <Icon name='mark' size={18} />
-              {t('playerMark')}
+              <span className='hidden min-[1100px]:inline'>{t('playerMark')}</span>
             </button>
-            <button type='button' title={t('playerItem07')} className='btn btn-quiet h-10 px-3' onClick={addNow}>
+            <button
+              type='button'
+              title={`${t('playerNewCut')} (C)`}
+              aria-keyshortcuts='C'
+              aria-label={t('playerNewCut')}
+              className='btn btn-quiet h-10 px-3'
+              onClick={addNow}
+            >
               <Icon name='cut' size={18} />
-              {t('playerNewCut')}
+              <span className='hidden min-[1100px]:inline'>{t('playerNewCut')}</span>
             </button>
             {divider}
             <IconButton
@@ -1133,6 +1251,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
               disabled={currentZoom === ZOOMS.length - 1}
               onClick={() => setZoom(currentZoom + 1)}
             />
+            <IconButton icon='help' label={t('shortcutsTitle')} title={`${t('shortcutsTitle')} (?)`} aria-keyshortcuts='?' onClick={showShortcuts} />
           </div>
         </div>
 

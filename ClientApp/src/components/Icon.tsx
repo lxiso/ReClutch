@@ -8,6 +8,13 @@ const PATHS = {
   pause: <path d='M8 5v14M16 5v14' strokeWidth='3.5' />,
   rewind: <path d='M4 5v5h5M4.6 10A8 8 0 1 1 4 13' />,
   volume: <path d='M4 10v4h3.5L12 18V6L7.5 10zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' />,
+  muted: <path d='M4 10v4h3.5L12 18V6L7.5 10zM16 9.5l5 5M21 9.5l-5 5' />,
+  help: (
+    <>
+      <circle cx='12' cy='12' r='8.5' />
+      <path d='M9.7 9.6a2.4 2.4 0 1 1 3.5 2.2c-.8.4-1.2.9-1.2 1.7M12 16.4v.1' />
+    </>
+  ),
   mark: <path d='M7 4h10v16l-5-4-5 4z' />,
   cut: (
     <>
