@@ -476,6 +476,34 @@ describe('the editor', () => {
     });
   });
 
+  it('moves and splits with the keys, and leaves the arrows to a slider that has the focus', () => {
+    open();
+    const at = () => screen.getByText(/ \/ 0:17\.0$/).textContent!.split(' ')[0];
+    fireEvent.keyDown(document, { key: 's' });
+    expect(strip()).toHaveLength(3);
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    fireEvent.keyDown(document, { key: 'ArrowRight', shiftKey: true });
+    expect(at()).toBe('0:06.0');
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'editorVolume' }), { key: 'ArrowLeft' });
+    expect(at()).toBe('0:05.0');
+    fireEvent.keyDown(document, { key: 's' });
+    expect(strip().map((x) => x.slice(-6))).toEqual(['0:05.0', '0:05.0', '0:02.0', '0:05.0']);
+    fireEvent.keyDown(document, { key: 'Home' });
+    expect(at()).toBe('0:00.0');
+  });
+
+  it('gives the focus back after a click, so that the space plays', () => {
+    open();
+    const copy = button('editorDuplicate');
+    copy.focus();
+    fireEvent.click(copy, { detail: 1 });
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(button('editorPause')).toBeTruthy();
+    expect(strip()).toHaveLength(4);
+  });
+
   it('the volume of the preview is not of the project, and is kept', () => {
     const { unmount } = open();
     slide('editorVolume', '0.4');
@@ -497,13 +525,28 @@ describe('the list of projects', () => {
         <EditorProjects />
       </Router>,
     );
-    deliver('Projects', { requestId: last('ProjectList').requestId, ok: true, projects: [{ id: 'p1', name: 'Best', clips: 2, totalSec: 65, state: 'ok' }, { id: 'p2', clips: 0, totalSec: 0, state: 'unreadable' }] });
+    deliver('Projects', { requestId: last('ProjectList').requestId, ok: true, projects: [{ id: 'p1', name: 'Best', clips: 2, totalSec: 65, state: 'ok', cover: 'm1' }, { id: 'p2', clips: 0, totalSec: 0, state: 'unreadable' }] });
     expect(screen.getByText('editorUnreadable')).toBeTruthy();
+    expect(last('LibraryQuery').ids).toEqual(['m1']);
     fireEvent.click(screen.getByText('Best'));
     expect(history.location.pathname).toBe('/editor/p1');
     fireEvent.click(button('editorNew'));
     deliver('ProjectSaved', { requestId: last('ProjectCreate').requestId, ok: true, projectId: 'p9', project: project({ id: 'p9' }) });
     expect(history.location.pathname).toBe('/editor/p9');
+  });
+
+  it('says what to do when there is none', () => {
+    const history = createMemoryHistory({ initialEntries: ['/editor'] });
+    render(
+      <Router history={history as any}>
+        <EditorProjects />
+      </Router>,
+    );
+    expect(screen.queryByText('editorEmptyTitle')).toBeNull();
+    deliver('Projects', { requestId: last('ProjectList').requestId, ok: true, projects: [] });
+    expect(screen.getByText('editorEmptyTitle')).toBeTruthy();
+    fireEvent.click(button('editorEmptyLibrary'));
+    expect(history.location.pathname).toBe('/');
   });
 
   it('every text is in English and in Portuguese', () => {

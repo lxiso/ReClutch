@@ -53,7 +53,7 @@ namespace RePlays.Tests {
             Assert.Equal([new(1, 0.5), new(2, 2)], read.Clips[0].Tracks);
             Assert.Equal((1.5, 0), (read.Clips[0].Fade, read.Clips[1].Tracks.Count));
             // the dissolve is held to half of the shorter excerpt
-            Assert.Equal(5, Assert.Single(Open().List()).TotalSec);
+            Assert.Equal((5, a), (Assert.Single(Open().List()).TotalSec, Assert.Single(Open().List()).Cover));
             foreach (var bad in new MontageClip[] { new(a, 0, 4, [new(1, 2.1)]), new(a, 0, 4, [new(1, double.NaN)]), new(a, 0, 4, [new(-1, 1)]), new(a, 0, 4, [new(1, 1), new(1, 1)]), new(a, 0, 4, [null]), new(a, 0, 4, null, 3), new(a, 0, 4, null, double.NaN) })
                 Assert.Equal(MontageCodes.InvalidClips, store.Save(p.Id, 2, "p", null, [bad]).Code);
             Assert.Equal(MontageCodes.InvalidRequest, store.Save(p.Id, 2, "p", null, clips, new MontageMusic("C:/x.mp3", 1)).Code);
