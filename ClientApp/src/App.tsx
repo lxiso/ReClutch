@@ -29,6 +29,10 @@ function App() {
   const [modalData, setModalData] = useState({});
   const [modalOpen, setModalOpen] = useState(false);
   const [modalConfirm, setModalConfirm] = useState(() => () => {});
+  // what a dialog does goes with it, answered or not: the next one, if it brings nothing of its own, must not do it
+  useEffect(() => {
+    if (!modalOpen) setModalConfirm(() => () => {});
+  }, [modalOpen]);
 
   const [toastList, setToastList] = useState<ModalData[]>([]);
   const [recording, setRecording] = useState<Recording | null>(null);
@@ -272,8 +276,6 @@ function App() {
         value={{
           setData: (data) => {
             setModalData(data);
-            // what the dialog before this one would have done is not for this one: without its own answer it does nothing
-            setModalConfirm(() => () => {});
           },
           setOpen: (open) => {
             setModalOpen(open);
