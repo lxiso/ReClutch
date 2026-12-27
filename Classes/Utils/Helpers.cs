@@ -108,26 +108,23 @@ namespace RePlays.Utils {
             return Path.Join(videos, "Plays");
         }
 
-        public static string GetPlaysFolder() {
-            var videoSaveDir = SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
-            if (!DriveInfo.GetDrives().Where(drive => drive.Name.StartsWith(videoSaveDir[..1])).Any()) {
-                SettingsService.Settings.storageSettings.videoSaveDir = DefaultPlaysFolder();
-                SettingsService.SaveSettings();
+        static readonly RecordingsFolder recordingsFolder = new(
+            () => SettingsService.Settings.storageSettings.videoSaveDir,
+            DefaultPlaysFolder,
+            () => DriveInfo.GetDrives().Select(drive => drive.Name),
+            folder => {
+                Logger.WriteLine($"The recordings folder {folder} cannot be reached, using the default one until the application is opened again");
 #if WINDOWS
                 if (WindowsInterface.webView2 == null) {
-                    Task.Run(() => SendDisplayModalWithDelay(T("The program was unable to access the drive. As a result, the storage location has been reverted to the default location."), T("Drive Disconnected"), "info", 10000));
+                    Task.Run(() => SendDisplayModalWithDelay(T("The recordings folder could not be reached, so the default folder is used until ReClutch is opened again."), T("Drive Disconnected"), "info", 10000));
                 }
                 else {
-                    WebMessage.DisplayModal(T("The program was unable to access the drive. As a result, the storage location has been reverted to the default location."), T("Drive Disconnected"), "info");
+                    WebMessage.DisplayModal(T("The recordings folder could not be reached, so the default folder is used until ReClutch is opened again."), T("Drive Disconnected"), "info");
                 }
 #endif
-                return SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
-            }
+            });
 
-            if (!Directory.Exists(videoSaveDir))
-                Directory.CreateDirectory(videoSaveDir);
-            return videoSaveDir;
-        }
+        public static string GetPlaysFolder() => recordingsFolder.Get();
 
         public static async Task SendDisplayModalWithDelay(string context, string title, string icon, int delay) {
             await Task.Delay(delay);
@@ -289,11 +286,9 @@ namespace RePlays.Utils {
         }
 
         public static string GetUserSettings() {
-            SettingsService.LoadSettings();
-
             WebMessage webMessage = new() {
                 message = "UserSettings",
-                data = JsonSerializer.Serialize(SettingsService.Settings)
+                data = SettingsFiles.Settled(() => JsonSerializer.Serialize(SettingsService.Settings))
             };
             return JsonSerializer.Serialize(webMessage);
         }

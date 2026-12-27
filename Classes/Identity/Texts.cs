@@ -107,7 +107,7 @@ namespace RePlays.Identity {
             ["Encoder warning"] = "Codificador",
             ["The previously selected encoder is no longer available. The encoder has been reset to the default option: {0}."] = "O codificador escolhido não está mais disponível. Voltou a ser usado o padrão: {0}.",
             ["Drive Disconnected"] = "Disco desconectado",
-            ["The program was unable to access the drive. As a result, the storage location has been reverted to the default location."] = "Não foi possível acessar o disco, por isso as gravações voltaram para a pasta padrão.",
+            ["The recordings folder could not be reached, so the default folder is used until ReClutch is opened again."] = "Não foi possível acessar a pasta das gravações, por isso a pasta padrão será usada até o ReClutch ser aberto de novo.",
             ["You must have an RTX graphics card to use NVIDIA Noise Removal"] = "A remoção de ruído da NVIDIA precisa de uma placa de vídeo RTX",
             ["Failed to upload clip. More information written to logs."] = "Não foi possível enviar o clipe. Os detalhes estão nos logs.",
             ["Failed to delete video (in use by another process?)"] = "Não foi possível apagar o vídeo. Talvez outro programa esteja usando o arquivo.",
