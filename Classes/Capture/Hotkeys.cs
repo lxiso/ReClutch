@@ -34,6 +34,14 @@ namespace RePlays.Capture {
         public bool IsActive => !Disabled && Keys != null && Keys.Length > 0;
     }
 
+    // the buttons of the mouse a shortcut can have, by the names the hook gives them (KeybindService)
+    public static class MouseKeys {
+        public static readonly IReadOnlySet<string> All = new HashSet<string> { "MouseRight", "MouseMiddle", "Mouse4", "Mouse5" };
+
+        // a shortcut that is turned off does not count
+        public static bool UsedBy(IEnumerable<HotkeyBinding> bindings) => bindings.Any(b => b.IsActive && b.Keys.Any(All.Contains));
+    }
+
     public static class HotkeyMatcher {
         // the bindings that fire when newKey has just been pressed while pressed is held. The most
         // specific chord wins: with F9 and Ctrl+F9 bound, Ctrl+F9 fires only Ctrl+F9. A chord only
