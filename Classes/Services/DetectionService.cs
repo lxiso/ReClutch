@@ -10,6 +10,7 @@ using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 
 
@@ -26,7 +27,7 @@ namespace RePlays.Services {
     public static class DetectionService {
         static JsonElement[] gameDetectionsJson;
         static JsonElement[] nonGameDetectionsJson;
-        static readonly HashSet<string> nonGameDetectionsCache = [];
+        static HashSet<string> nonGameDetectionsCache = [];
         static readonly string gameDetectionsFile = Path.Join(GetCfgFolder(), "gameDetections.json");
         static readonly string nonGameDetectionsFile = Path.Join(GetCfgFolder(), "nonGameDetections.json");
         private static List<string> classBlacklist = ["plasmashell", "splashscreen", "splashwindow", "launcher", "cheat", "console", "amddvroverlaywindowclass",
@@ -108,48 +109,55 @@ namespace RePlays.Services {
             }
         }
 
+        // what is on the disk is used at once, and what is newer comes later: the network can be slow, or not there
         public static void LoadDetections() {
-            gameDetectionsJson = DownloadDetections(gameDetectionsFile, "gameDetections.json");
-            nonGameDetectionsJson = DownloadDetections(nonGameDetectionsFile, "nonGameDetections.json");
+            gameDetectionsJson = LocalDetections(gameDetectionsFile, "gameDetections.json");
+            nonGameDetectionsJson = LocalDetections(nonGameDetectionsFile, "nonGameDetections.json");
             LoadNonGameCache();
+#if !DEBUG
+            Task.Run(async () => {
+                if (await DownloadDetections(gameDetectionsFile, "gameDetections.json") is { } games) gameDetectionsJson = games;
+                if (await DownloadDetections(nonGameDetectionsFile, "nonGameDetections.json") is { } nonGames) {
+                    nonGameDetectionsJson = nonGames;
+                    LoadNonGameCache();
+                }
+            });
+#endif
         }
 
-        public static JsonElement[] DownloadDetections(string dlPath, string file) {
-            var result = "[]";
-
+        static JsonElement[] LocalDetections(string downloaded, string file) {
+            string bundled = Path.Join(GetResourcesFolder(), "detections", file);
 #if DEBUG
-            dlPath = Path.Join(GetSolutionPath(), @"Resources/detections/", file);
             Logger.WriteLine($"Debug: Using {file} from Resources folder instead.");
-            return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
+            return DetectionList.FirstUsable([bundled], m => Logger.WriteLine(m));
+#else
+            return DetectionList.FirstUsable([downloaded, bundled], m => Logger.WriteLine(m));
 #endif
+        }
+
+        // the list of the repository when it is another one than what is on the disk, null when there is nothing new
+        static async Task<JsonElement[]> DownloadDetections(string dlPath, string file) {
             try {
+                using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+                httpClient.DefaultRequestHeaders.Add("User-Agent", AppIdentity.UserAgent);
                 // check if current file sha matches remote or not, if it does, we are already up-to-date
                 if (File.Exists(dlPath)) {
                     var hash = GetGitSHA1Hash(dlPath);
-                    using var httpClient = new HttpClient();
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", AppIdentity.UserAgent);
-                    var getTask = httpClient.GetAsync(AppIdentity.DetectionsApiUrl(file));
-                    getTask.Wait();
-                    if (hash != "" && getTask.Result.Headers.ETag != null && getTask.Result.Headers.ETag.ToString().Contains(hash)) {
-                        return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
-                    }
+                    using var current = await httpClient.GetAsync(AppIdentity.DetectionsApiUrl(file));
+                    if (hash != "" && current.Headers.ETag != null && current.Headers.ETag.ToString().Contains(hash)) return null;
                 }
-                // download detections and verify hash
-                using (var httpClient = new HttpClient()) {
-                    var getTask = httpClient.GetStringAsync(AppIdentity.DetectionsDownloadUrl(file));
-                    getTask.Wait();
-                    result = getTask.Result;
+                string text = await httpClient.GetStringAsync(AppIdentity.DetectionsDownloadUrl(file));
+                if (!DetectionList.TryParse(text, out var list)) {
+                    Logger.WriteLine($"What was downloaded as {file} is not a list of programs, it was not used");
+                    return null;
                 }
-                File.WriteAllText(dlPath, result);
-                Logger.WriteLine($"Downloaded {file} sha1={GetGitSHA1Hash(dlPath)}");
+                if (SettingsFiles.WriteAtomic(DiskFileOps.Instance, dlPath, text, m => Logger.WriteLine(m))) Logger.WriteLine($"Downloaded {file} sha1={GetGitSHA1Hash(dlPath)}");
+                return list;
             }
             catch (Exception e) {
                 Logger.WriteLine($"Unable to download detections: {file}. Error: {e.Message}");
-                if (File.Exists(dlPath)) {
-                    return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
-                }
+                return null;
             }
-            return JsonDocument.Parse(result).RootElement.EnumerateArray().ToArray();
         }
 
         /// <summary>
@@ -343,6 +351,8 @@ namespace RePlays.Services {
             }
             if (honorGlobalWhitelist && SettingsService.Settings.captureSettings.recordingMode == "whitelist") return (false, false, "Whitelist Mode");
 
+            // a newer list can take its place while this one is searched
+            var gameDetectionsJson = DetectionService.gameDetectionsJson;
             try {
                 for (int x = 0; x < gameDetectionsJson.Length; x++) {
                     JsonElement[] gameDetections = gameDetectionsJson[x].GetProperty("game_detection").EnumerateArray().ToArray();
@@ -483,7 +493,8 @@ namespace RePlays.Services {
         }
 
         private static void LoadNonGameCache() {
-            nonGameDetectionsCache.Clear();
+            // another one takes its place when it is complete: the old one may be in use
+            var cache = new HashSet<string>();
             try {
                 foreach (JsonElement nonGameDetection in nonGameDetectionsJson) {
                     JsonElement[] detections = nonGameDetection.GetProperty("detections").EnumerateArray().ToArray();
@@ -495,7 +506,7 @@ namespace RePlays.Services {
                             string[] jsonExePaths = detectExe.GetString().ToLower().Split('|');
 
                             foreach (string jsonExePath in jsonExePaths) {
-                                nonGameDetectionsCache.Add(Path.GetFileName(jsonExePath));
+                                cache.Add(Path.GetFileName(jsonExePath));
                             }
                         }
                     }
@@ -504,6 +515,7 @@ namespace RePlays.Services {
             catch (Exception ex) {
                 Logger.WriteLine($"Exception occurred during nonGameDetections.json parsing: {ex.Message}");
             }
+            nonGameDetectionsCache = cache;
         }
     }
 }

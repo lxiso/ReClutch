@@ -21,8 +21,13 @@ namespace RePlays.Utils {
             }
             else {
                 lock (thisLock) {
-                    string logFile = Path.Join(Functions.GetCfgFolder(), "/logs.txt");
-                    File.AppendAllText(logFile, logLine + Environment.NewLine);
+                    try {
+                        string logFile = Path.Join(Functions.GetCfgFolder(), "/logs.txt");
+                        File.AppendAllText(logFile, logLine + Environment.NewLine);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                        // a full disk, or a program that has the log open: a line that is lost must not end a recording
+                    }
                 }
             }
         }
