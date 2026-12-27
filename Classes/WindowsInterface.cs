@@ -154,7 +154,6 @@ namespace RePlays {
             webView2.CoreWebView2.Settings.IsStatusBarEnabled = false;
             webView2.CoreWebView2.Settings.IsWebMessageEnabled = true;
             webView2.CoreWebView2.PermissionRequested += CoreWebView2PermissionRequested;
-            webView2.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(webView2?.CoreWebView2?.ContainsFullScreenElement == true);
 #if DEBUG
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("videos.replays.app", GetPlaysFolder(), CoreWebView2HostResourceAccessKind.Allow);
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("replays.app", GetSolutionPath() + "/ClientApp/public/", CoreWebView2HostResourceAccessKind.Allow);
@@ -162,6 +161,7 @@ namespace RePlays {
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("replays.app", Application.StartupPath + "/ClientApp/build/", CoreWebView2HostResourceAccessKind.Allow);
             webView2.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
 #endif
+            webView2.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(webView2?.CoreWebView2?.ContainsFullScreenElement == true);
             webView2.CoreWebView2.Navigate("https://replays.app/preload.html");
         }
 
