@@ -142,7 +142,7 @@ describe('the storage panel', () => {
       trashPurges: 0, bytesToMove: 1000, bytesFreedNow: 0, shortfallBytes: 0, pressure: false, protected: { Favorite: 2 },
     });
     expect(screen.getByText(/old-ses.mp4/)).toBeInTheDocument();
-    expect(screen.getByText(/Favorite 2/)).toBeInTheDocument();
+    expect(screen.getByText(/storageKeptFavorite \(2\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('storageRunNow'));
     expect(posted.some((p) => p.message === 'LibraryRetentionRun')).toBe(true);
     tell('LibraryRetentionRunResult', { trashed: 1, deleted: 0, purged: 0, bytesMoved: 1000, bytesFreed: 0, skipped: [], failed: [] });

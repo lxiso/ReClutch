@@ -88,7 +88,7 @@ export const KeybindSelector: React.FC<Props> = ({
               {c.severity === 'Warning' && t('stage2ConflictWarning')}
               {c.severity === 'Info' && t('stage2ConflictInfo')} {c.chord}
               {c.otherActionId && c.kind === 'Duplicate' ? ` (${c.otherActionId})` : ''}
-              {c.note ? `: ${c.note}` : ''}
+              {c.text ? `: ${t(c.text.key, c.text.values)}` : c.note ? `: ${c.note}` : ''}
             </li>
           ))}
         </ul>

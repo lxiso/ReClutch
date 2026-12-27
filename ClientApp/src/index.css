@@ -93,9 +93,32 @@
 
 input[type='checkbox'],
 input[type='radio'],
-input[type='range'],
 progress {
   accent-color: rgb(var(--accent));
+}
+
+/* the browser draws the empty part of a slider almost black over the light theme, so it is drawn here: the borders of the thumb go
+   over the whole track, one color to each side */
+input[type='range']:not(.scrub) {
+  height: 16px;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  background: none;
+  border-radius: 8px;
+}
+input[type='range']:not(.scrub)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(var(--accent));
+  border-image: linear-gradient(90deg, rgb(var(--accent)) 50%, rgb(var(--line)) 0) 0 1 / 6px 100vw / 0
+    100vw;
+}
+input[type='range']:disabled {
+  opacity: 0.4;
 }
 
 body {

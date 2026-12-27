@@ -12,6 +12,8 @@ export interface HotkeyConflict {
   otherActionId?: string | null;
   chord: string;
   note?: string;
+  // the note in the language of the user: a key of the texts and what goes in it
+  text?: { key: string; values?: Record<string, string> };
 }
 
 export interface HotkeyBinding {
@@ -73,19 +75,19 @@ export function isModifier(key: string): boolean {
 }
 
 // the chords that Windows or a known overlay already uses. The first two cannot be taken
-const RESERVED: { chord: string; block: boolean; owner: string }[] = [
-  { chord: 'Alt+F4', block: true, owner: 'Windows (close window)' },
-  { chord: 'Alt+Control+Delete', block: true, owner: 'Windows (secure attention)' },
-  { chord: 'Control+Shift+Escape', block: false, owner: 'Windows (Task Manager)' },
-  { chord: 'Meta+L', block: false, owner: 'Windows (lock)' },
-  { chord: 'Meta+G', block: false, owner: 'Xbox Game Bar' },
-  { chord: 'Alt+Meta+R', block: false, owner: 'Xbox Game Bar (record)' },
-  { chord: 'Alt+Meta+PrintScreen', block: false, owner: 'Xbox Game Bar (screenshot)' },
-  { chord: 'PrintScreen', block: false, owner: 'Windows (screenshot)' },
-  { chord: 'Alt+F9', block: false, owner: 'NVIDIA overlay (record, default)' },
-  { chord: 'Alt+F10', block: false, owner: 'NVIDIA overlay (instant replay save, default)' },
-  { chord: 'Alt+Z', block: false, owner: 'NVIDIA overlay' },
-  { chord: 'Control+Shift+R', block: false, owner: 'AMD overlay (record, default)' },
+const RESERVED: { chord: string; block: boolean; owner: string; key: string }[] = [
+  { chord: 'Alt+F4', block: true, owner: 'Windows (close window)', key: 'CloseWindow' },
+  { chord: 'Alt+Control+Delete', block: true, owner: 'Windows (secure attention)', key: 'Secure' },
+  { chord: 'Control+Shift+Escape', block: false, owner: 'Windows (Task Manager)', key: 'TaskManager' },
+  { chord: 'Meta+L', block: false, owner: 'Windows (lock)', key: 'Lock' },
+  { chord: 'Meta+G', block: false, owner: 'Xbox Game Bar', key: 'Xbox' },
+  { chord: 'Alt+Meta+R', block: false, owner: 'Xbox Game Bar (record)', key: 'XboxRecord' },
+  { chord: 'Alt+Meta+PrintScreen', block: false, owner: 'Xbox Game Bar (screenshot)', key: 'XboxScreenshot' },
+  { chord: 'PrintScreen', block: false, owner: 'Windows (screenshot)', key: 'WindowsScreenshot' },
+  { chord: 'Alt+F9', block: false, owner: 'NVIDIA overlay (record, default)', key: 'NvidiaRecord' },
+  { chord: 'Alt+F10', block: false, owner: 'NVIDIA overlay (instant replay save, default)', key: 'NvidiaReplay' },
+  { chord: 'Alt+Z', block: false, owner: 'NVIDIA overlay', key: 'Nvidia' },
+  { chord: 'Control+Shift+R', block: false, owner: 'AMD overlay (record, default)', key: 'AmdRecord' },
 ].map((r) => ({ ...r, chord: formatChord(r.chord.split('+')) }));
 
 export function findConflicts(bindings: HotkeyBinding[]): HotkeyConflict[] {
@@ -105,6 +107,7 @@ export function findConflicts(bindings: HotkeyBinding[]): HotkeyConflict[] {
         otherActionId: null,
         chord: chordA,
         note: reserved.owner,
+        text: { key: `hotkeyOwner${reserved.key}` },
       });
     }
     if (a.keys.length === 1 && !isModifier(a.keys[0])) {
@@ -115,6 +118,7 @@ export function findConflicts(bindings: HotkeyBinding[]): HotkeyConflict[] {
         otherActionId: null,
         chord: chordA,
         note: 'the game also receives this key',
+        text: { key: 'hotkeyGameReceives' },
       });
     }
 
@@ -125,11 +129,11 @@ export function findConflicts(bindings: HotkeyBinding[]): HotkeyConflict[] {
       const aHasAllOfB = nb.every((k) => na.includes(k));
       const bHasAllOfA = na.every((k) => nb.includes(k));
       if (chordA === chordB) {
-        result.push({ kind: 'Duplicate', severity: 'Block', actionId: a.id, otherActionId: b.id, chord: chordA, note: 'same chord' });
+        result.push({ kind: 'Duplicate', severity: 'Block', actionId: a.id, otherActionId: b.id, chord: chordA, note: 'same chord', text: { key: 'hotkeySame' } });
       } else if (aHasAllOfB) {
-        result.push({ kind: 'Shadow', severity: 'Warning', actionId: a.id, otherActionId: b.id, chord: chordA, note: `${chordA} wins over ${chordB}` });
+        result.push({ kind: 'Shadow', severity: 'Warning', actionId: a.id, otherActionId: b.id, chord: chordA, note: `${chordA} wins over ${chordB}`, text: { key: 'hotkeyWins', values: { winner: chordA, loser: chordB } } });
       } else if (bHasAllOfA) {
-        result.push({ kind: 'Shadow', severity: 'Warning', actionId: b.id, otherActionId: a.id, chord: chordB, note: `${chordB} wins over ${chordA}` });
+        result.push({ kind: 'Shadow', severity: 'Warning', actionId: b.id, otherActionId: a.id, chord: chordB, note: `${chordB} wins over ${chordA}`, text: { key: 'hotkeyWins', values: { winner: chordB, loser: chordA } } });
       }
     }
   }
