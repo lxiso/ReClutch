@@ -50,6 +50,7 @@ import {
   totalLength,
   undo,
 } from '../helpers/cutEditing';
+import FullScreenControls from '../components/FullScreenControls';
 import ShortcutList from '../components/ShortcutList';
 import UploadModal from '../components/UploadModal';
 import Bookmark from '../components/Bookmark';
@@ -141,6 +142,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const sideElement = useRef<HTMLElement>(null);
   const [paused, setPaused] = useState(true);
   const [muted, setMuted] = useState(false);
+  const stageElement = useRef<HTMLDivElement>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+  // what a key did, said over the video in full screen, where the controls it changed are not in view
+  const [said, setSaid] = useState<{ text: string } | null>(null);
   // the address that could not be played, so that another video starts without the notice
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const mutations = useLibraryMutations();
@@ -362,8 +367,29 @@ export const Player: React.FC<Props> = ({ videos }) => {
     contextMenuCtx?.setPosition({ x: e.pageX, y: e.pageY });
   }
 
+  // the browser takes itself out of it with Escape, or when the player is closed: what is shown follows what it says
+  useEffect(() => {
+    const follow = () => {
+      setFullScreen(!!stageElement.current && document.fullscreenElement === stageElement.current);
+      setSaid(null);
+    };
+    document.addEventListener('fullscreenchange', follow);
+    return () => document.removeEventListener('fullscreenchange', follow);
+  }, []);
+  useEffect(() => {
+    if (!said) return;
+    const timer = setTimeout(() => setSaid(null), 1200);
+    return () => clearTimeout(timer);
+  }, [said]);
+
+  function toggleFullScreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else stageElement.current?.requestFullscreen().catch((e) => console.error('no full screen', e));
+  }
+
   function changeVolume(percent: number) {
     const volume = Math.min(100, Math.max(0, percent));
+    if (fullScreen) setSaid({ text: `${t('playerItem05')} ${volume}%` });
     localStorage.setItem(VOLUME_KEY, String(volume));
     if (volumeSliderElement.current) volumeSliderElement.current.value = String(volume);
     if (videoElement.current) {
@@ -373,6 +399,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
   }
 
   function showShortcuts() {
+    // the list would open under the video
+    if (document.fullscreenElement) document.exitFullscreen();
     modalCtx?.setData({
       title: t('shortcutsTitle'),
       context: <ShortcutList />,
@@ -397,26 +425,40 @@ export const Player: React.FC<Props> = ({ videos }) => {
     End: () => skip(Infinity),
   };
   function keyNow(e: KeyboardEvent): boolean {
-    const action = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const action = KEYS[key];
     if (!action) return false;
+    if (fullScreen && key === 'm' && !external) setSaid({ text: t('playerMarked') });
     action();
     return true;
   }
 
   selectedRef.current = selectedId;
-  api.current = { keyNow, jumpRelativeMarker, undoNow, redoNow, splitNow, deleteNow, nudge, dragTo, endDrag, startDrag, askDelete, addNow, boundsNow };
+  api.current = { keyNow, toggleFullScreen, jumpRelativeMarker, undoNow, redoNow, splitNow, deleteNow, nudge, dragTo, endDrag, startDrag, askDelete, addNow, boundsNow };
 
   useEffect(() => {
     var seekDragging = false;
 
     function handleOnKeyDown(e: KeyboardEvent) {
       if (modalCtx?.isOpen) return;
+      // it writes nothing, so it works from a field too. AltGr comes as Ctrl + Alt, and is not it
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        if (!e.repeat) api.current.toggleFullScreen();
+        return;
+      }
       // typing in a field (the times of a cut) is not for the player
       if (isTextField(e.target)) return;
       const target = e.target as HTMLElement | null;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (e.key === 'Escape' && dragRef.current) return api.current.endDrag(false);
+      // the cuts are not in view in full screen: nothing changes them there
+      if (
+        document.fullscreenElement &&
+        (e.key === 'Delete' || (!e.altKey && ((mod && (key === 'z' || key === 'y')) || (!mod && (key === 's' || key === 'c')))))
+      )
+        return;
       if (mod && !e.altKey && key === 'z') {
         e.preventDefault();
         return e.shiftKey ? api.current.redoNow() : api.current.undoNow();
@@ -907,9 +949,12 @@ export const Player: React.FC<Props> = ({ videos }) => {
     <div className='absolute inset-x-0 bottom-0 top-14 flex flex-col overflow-y-auto md:overflow-hidden'>
       <div className='contents md:flex md:min-h-0 md:flex-1'>
         <div
+          ref={stageElement}
           data-testid='player-video'
-          className='relative order-1 h-[45vh] min-w-0 flex-none cursor-pointer bg-black md:order-none md:h-auto md:flex-1'
+          className='group relative order-1 h-[45vh] min-w-0 flex-none cursor-pointer bg-black md:order-none md:h-auto md:flex-1'
           onClick={togglePlay}
+          // the two clicks before it played and paused, so the video goes on as it was
+          onDoubleClick={toggleFullScreen}
         >
           <video
             ref={videoElement}
@@ -925,11 +970,29 @@ export const Player: React.FC<Props> = ({ videos }) => {
               setPlaybackClips(-1);
             }}
           />
+          {!fullScreen && !failed && (
+            // over the video, where the row of controls has no room to spare
+            <span
+              className='absolute bottom-3 right-3 opacity-0 focus-within:opacity-100 group-hover:opacity-100'
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <IconButton
+                icon='fullScreen'
+                label={t('playerFullScreen')}
+                title={`${t('playerFullScreen')} (Alt + F)`}
+                aria-keyshortcuts='Alt+F'
+                className='bg-black/60 text-white hover:!bg-black/80'
+                onClick={toggleFullScreen}
+              />
+            </span>
+          )}
           {failed && (
             <div
               role='alert'
               className='dark absolute inset-0 flex cursor-default flex-col items-center justify-center gap-2 bg-black p-6 text-center text-ink'
               onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
             >
               <h2 className='text-lg font-semibold'>{t(gone ? 'playerGoneTitle' : 'playerFailedTitle')}</h2>
               <p className='max-w-md text-sm leading-6 text-muted'>{t(gone ? 'playerGone' : 'playerFailed')}</p>
@@ -959,6 +1022,22 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 )}
               </div>
             </div>
+          )}
+          {fullScreen && (
+            <FullScreenControls
+              paused={paused}
+              muted={muted}
+              time={currentTime || 0}
+              length={length || 0}
+              said={said?.text}
+              onPlay={togglePlay}
+              onMute={() => videoElement.current && (videoElement.current.muted = !videoElement.current.muted)}
+              onSeek={(time) => {
+                if (videoElement.current) videoElement.current.currentTime = time;
+                setCurrentTime(time);
+              }}
+              onExit={toggleFullScreen}
+            />
           )}
         </div>
 

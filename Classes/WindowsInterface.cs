@@ -134,6 +134,8 @@ namespace RePlays {
         }
 
         private void DisposeWebView2() {
+            // the page that asked for it is going away
+            SetFullScreen(false);
             if (webView2 != null && !webView2.IsDisposed) {
                 webView2.CoreWebView2.PermissionRequested -= CoreWebView2PermissionRequested;
                 webView2.CoreWebView2InitializationCompleted -= CoreWebView2InitializationCompleted;
@@ -152,6 +154,7 @@ namespace RePlays {
             webView2.CoreWebView2.Settings.IsStatusBarEnabled = false;
             webView2.CoreWebView2.Settings.IsWebMessageEnabled = true;
             webView2.CoreWebView2.PermissionRequested += CoreWebView2PermissionRequested;
+            webView2.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(webView2?.CoreWebView2?.ContainsFullScreenElement == true);
 #if DEBUG
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("videos.replays.app", GetPlaysFolder(), CoreWebView2HostResourceAccessKind.Allow);
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("replays.app", GetSolutionPath() + "/ClientApp/public/", CoreWebView2HostResourceAccessKind.Allow);
@@ -189,6 +192,8 @@ namespace RePlays {
             if (SettingsService.Settings.generalSettings.closeToTray) {
                 e.Cancel = true;
             }
+            // before it is hidden, so that it opens again with the size it had
+            SetFullScreen(false);
             this.WindowState = FormWindowState.Minimized;
             this.FormBorderStyle = FormBorderStyle.SizableToolWindow;
             this.Opacity = 0;
@@ -206,8 +211,10 @@ namespace RePlays {
             if (this.WindowState != FormWindowState.Minimized) {
                 if (!firstTime) InitializeWebView2();
                 this.ShowInTaskbar = true;
-                _PreviousWindowState = WindowState;
-                _PreviousSize = Size;
+                if (!fullScreen) {
+                    _PreviousWindowState = WindowState;
+                    _PreviousSize = Size;
+                }
             }
         }
 
@@ -252,7 +259,11 @@ namespace RePlays {
 
         private void ActivateFormAndRestoreWindowState() {
             this.Activate();
-            if (this.WindowState == FormWindowState.Minimized) {
+            if (this.WindowState == FormWindowState.Minimized && fullScreen) {
+                this.WindowState = FormWindowState.Normal;
+                this.BringToFront();
+            }
+            else if (this.WindowState == FormWindowState.Minimized) {
                 this.Opacity = 100;
                 this.FormBorderStyle = FormBorderStyle.Sizable;
                 this.WindowState = _PreviousWindowState;
