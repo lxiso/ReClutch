@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -355,7 +356,16 @@ namespace RePlays.Tests {
                 if (OperatingSystem.IsWindows()) Assert.NotEmpty(log);
             }
             finally {
-                Directory.Delete(dir, true);
+                // the antivirus may still be reading what was just written
+                for (int attempt = 0; ; attempt++) {
+                    try {
+                        Directory.Delete(dir, true);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 20) {
+                        Thread.Sleep(100);
+                    }
+                }
             }
         }
 
