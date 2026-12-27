@@ -1,0 +1,45 @@
+name: Versão de teste
+# temporary: builds this branch for a test on a PC. The files stay in the run, nothing goes to Releases. Not meant for main
+on:
+  push:
+    branches: [claude/teste-tudo-junto]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 18.x }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.403 }
+      - run: dotnet tool restore
+      - name: Get LibObs
+        uses: ./.github/actions/libobs
+        with:
+          token: ${{ github.token }}
+      - name: Build ReClutch
+        env: { CI: false }
+        run: dotnet publish /p:Configuration=Release /p:Version=1.0.0-teste.1 /p:UpdateChannel=Nightly /p:PublishProfile=FolderProfile
+      - name: Check the files
+        shell: bash
+        run: |
+          cd bin/Publish/net8.0-windows
+          for f in RePlays.exe obs.dll ClientApp/build/index.html Resources/detections/gameDetections.json; do [[ -f "$f" ]] || { echo "::error::missing $f"; find . -maxdepth 2 | head -80; exit 1; }; done
+          du -sh .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReClutch-teste
+          path: bin/Publish/net8.0-windows
+          retention-days: 14
+  tests:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.403 }
+      - run: dotnet test Tests/RePlays.Tests
