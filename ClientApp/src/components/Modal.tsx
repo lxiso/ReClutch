@@ -27,7 +27,10 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
   const icon = modalData.icon;
   const progress = modalData.progress;
   const progressMax = modalData.progressMax;
-  const cancel = modalData.cancel;
+  // it asks something; otherwise there is nothing to confirm, only a notice to close
+  const asks = icon === 'question' || icon === 'update' || modalData.cancel === true;
+  // the work goes on: there is nothing to answer yet
+  const waiting = title === 'Downloading';
 
   return (
     <Transition.Root show={open} as={Fragment}>
@@ -36,7 +39,8 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
         as='div'
         style={{ zIndex: 99999 }}
         className='fixed inset-0 overflow-y-auto'
-        onClose={() => null}
+        // Escape or a click outside: the same as Cancel, never as Confirm
+        onClose={() => !waiting && setOpen(false)}
       >
         <div className='flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0'>
           <Transition.Child
@@ -172,7 +176,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                 </div>
               </div>
               <div className='px-4 pb-5 pt-1 sm:px-6 sm:flex sm:flex-row-reverse'>
-                {title !== 'Downloading' && (
+                {!waiting && (
                   <button
                     type='button'
                     className='btn btn-accent w-full sm:ml-3 sm:w-auto'
@@ -181,10 +185,10 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                       if (onConfirm !== undefined) onConfirm();
                     }}
                   >
-                    {t('componentModalItem01')}
+                    {t(asks ? 'componentModalItem01' : 'modalClose')}
                   </button>
                 )}
-                {(icon === 'question' || icon === 'update' || cancel) && (
+                {asks && (
                   <button
                     type='button'
                     className='btn mt-3 w-full sm:mt-0 sm:ml-3 sm:w-auto'

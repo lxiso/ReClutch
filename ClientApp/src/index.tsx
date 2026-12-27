@@ -159,7 +159,7 @@ declare global {
   }
   interface ModalData {
     id?: string | 'none';
-    title?: string | 'Title';
+    title?: React.ReactNode;
     context?: string | any;
     icon?: ModalIcon | 'none';
     progress?: number | 0;
