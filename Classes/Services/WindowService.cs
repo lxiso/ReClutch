@@ -806,11 +806,39 @@ namespace RePlays.Services {
 #endif
         }
 
+#if WINDOWS
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool QueryFullProcessImageNameW(IntPtr process, int flags, StringBuilder name, ref int size);
+
+        // asks for nothing but the path, which an anti-cheat or a program run as administrator does not refuse, and does not list the
+        // processes and the modules to find it. Empty when it cannot be had
+        static string AskExecutablePath(int processId) {
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+            if (process == IntPtr.Zero) return "";
+            try {
+                var name = new StringBuilder(1024);
+                int size = name.Capacity;
+                return QueryFullProcessImageNameW(process, 0, name, ref size) ? name.ToString() : "";
+            }
+            finally {
+                CloseHandle(process);
+            }
+        }
+#endif
+
         public static void GetExecutablePathFromProcessId(int processId, out string executablePath) {
             if (processId == 0) {
                 executablePath = "";
                 return;
             }
+
+#if WINDOWS
+            executablePath = AskExecutablePath(processId);
+            if (executablePath != "") return;
+#endif
 
             Process process;
             string processName = "Unknown";

@@ -244,12 +244,17 @@ namespace RePlays.Utils {
 
             switch (webMessage.message) {
                 case "BrowserReady": {
-                        GetAudioDevices();
 #if WINDOWS
+                        // the interface opens while the devices are looked for, and is told when they are known
+                        var devices = Task.Run(FindAudioDevices);
                         // Serves what the frontend cannot open as a file: the audio previews and the media kept outside the recordings
                         // folder (and, in debug, the recordings). Without it the application still records and plays its own videos
                         WebServer.TryStart();
                         WindowsInterface.webView2.CoreWebView2.Navigate(GetRePlaysURI());
+                        SaveAudioDevices(await devices);
+                        SendMessage(GetUserSettings());
+#else
+                        GetAudioDevices();
 #endif
                         break;
                     }
