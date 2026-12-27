@@ -48,6 +48,14 @@ jobs:
           id=$(gh api repos/$GITHUB_REPOSITORY/releases/tags/libobs --jq '.assets|sort_by(.created_at)|last|.id')
           gh api -H "Accept: application/octet-stream" repos/$GITHUB_REPOSITORY/releases/assets/$id > obs.zip
           7z x obs.zip -oout/app -y > /dev/null; ls out/app | head -80
+      - name: Shortcuts
+        if: contains(matrix.ref, 'claude/')
+        continue-on-error: true
+        shell: bash
+        run: |
+          dotnet build bench/.bench/hooktest -c Release -o hook -clp:ErrorsOnly
+          cp -r out/app hookapp && cp hook/hooktest.* hookapp/ && rm -f hookapp/hooktest.deps.json hookapp/RePlays.deps.json
+          ls hookapp/hooktest*; cd hookapp && dotnet hooktest.dll
       - name: Measure
         shell: pwsh
         run: ./bench/.bench/measure.ps1 -App "$pwd/out/app"
@@ -55,3 +63,13 @@ jobs:
         if: always()
         shell: bash
         run: cat out/cfg/logs.txt | cut -c1-260 | head -400
+      - name: Record
+        if: always()
+        shell: pwsh
+        run: |
+          dotnet build bench/.bench/game -c Release -o game -clp:ErrorsOnly
+          ./bench/.bench/record.ps1 -App "$pwd/out/app" -Game "$pwd/game/TestArena.exe"
+      - name: Log of the recording
+        if: always()
+        shell: bash
+        run: cut -c1-260 out/cfg/logs.txt | tail -400
