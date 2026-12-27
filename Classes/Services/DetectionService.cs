@@ -51,6 +51,7 @@ namespace RePlays.Services {
             // remembered for the shortcut that switches the capture to it (and, while only the desktop is
             // being captured, it takes the recording over)
             bool candidateOnly = RecordingService.IsRecording;
+            if (RecordingService.IsStopping) RecordingService.WindowOpenedWhileStopping();
             if (candidateOnly && !SourceSwitchService.WantsCandidates)
                 return;
 
@@ -87,11 +88,7 @@ namespace RePlays.Services {
             var currentSession = RecordingService.GetCurrentSession();
 
             if (currentSession.Pid != 0 && (currentSession.Pid == processId || currentSession.WindowHandle == hwnd)) {
-                try {
-                    var process = Process.GetProcessById(currentSession.Pid);
-                    if (process.HasExited) throw new Exception();
-                }
-                catch (Exception) {
+                if (!ProcessLiveness.IsRunning(currentSession.Pid)) {
                     // Process no longer exists, must be safe to end recording(?)
                     if (processId == 0) processId = currentSession.Pid;
                     if (executablePath == "") executablePath = currentSession.Exe;
