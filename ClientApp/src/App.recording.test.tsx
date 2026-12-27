@@ -28,7 +28,8 @@ vi.mock('./components/Toast', () => ({
   default: ({ toastData }: any) => <div data-testid='toast'>{toastData.title}</div>,
 }));
 
-import App, { SLOW_START_MS } from './App';
+import App from './App';
+import { SLOW_START_MS } from './components/Starting';
 
 const send = (message: string, body: unknown) =>
   act(() => {
