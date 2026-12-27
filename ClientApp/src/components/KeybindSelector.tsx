@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { postMessage } from '../helpers/messenger';
-import { HotkeyConflict } from '../helpers/hotkeys';
+import { HotkeyConflict, showKeys } from '../helpers/hotkeys';
 import { IconButton } from './Icon';
 
 interface Props {
@@ -60,7 +60,7 @@ export const KeybindSelector: React.FC<Props> = ({
           onFocus={() => postMessage('EnterEditKeybind', editId)}
           onBlur={() => postMessage('ExitEditKeybind', editId)}
         >
-          {keys.length > 0 ? keys.join('+') : t('stage2NoKey')}
+          {keys.length > 0 ? showKeys(keys) : t('stage2NoKey')}
         </button>
         <input
           type='checkbox'

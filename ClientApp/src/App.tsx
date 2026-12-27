@@ -10,6 +10,7 @@ import ContextMenu from './components/ContextMenu';
 import { useRef } from 'react';
 import Settings from './pages/Settings';
 import Modal from './components/Modal';
+import Starting from './components/Starting';
 import Toast from './components/Toast';
 import TopBar, { Recording } from './components/TopBar';
 import i18n from './internationalization/i18n';
@@ -283,9 +284,7 @@ function App() {
     };
   }, [recentLinksMenuOpen]);
 
-  // This prevents the page from turning completely white in debug environment when page is refreshed
-  if (!userSettings)
-    return <div style={{ backgroundColor: '#121315', height: '100vh', width: '100vw' }}></div>;
+  if (!userSettings) return <Starting />;
 
   return (
     <Router>
@@ -363,6 +362,7 @@ function App() {
                       revision={libraryRevision}
                       notify={notify}
                       cleanup={userSettings.storageSettings?.autoManageSpace}
+                      settings={userSettings}
                       videoType={'Sessions'}
                       gameList={gameList}
                       game={game}
@@ -381,6 +381,7 @@ function App() {
                       revision={libraryRevision}
                       notify={notify}
                       cleanup={userSettings.storageSettings?.autoManageSpace}
+                      settings={userSettings}
                       videoType={'Clips'}
                       gameList={gameList}
                       game={game}
@@ -399,6 +400,7 @@ function App() {
                       revision={libraryRevision}
                       notify={notify}
                       cleanup={userSettings.storageSettings?.autoManageSpace}
+                      settings={userSettings}
                       videoType={'Screenshots'}
                       gameList={gameList}
                       game={game}

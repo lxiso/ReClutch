@@ -17,6 +17,7 @@ import {LowDiskNotice, PreviewList} from '../components/StoragePanel';
 import {useLibraryStorage} from '../helpers/libraryStorage';
 import {useAutoImportNews} from '../helpers/libraryAutoImport';
 import type {ProbeStatus} from '../helpers/libraryProbe';
+import {LibraryEmpty, LibraryLoading} from '../components/LibraryEmpty';
 import TimelineRail from '../components/TimelineRail';
 import ImportDialog from '../components/ImportDialog';
 import {LocateDialog, RelinkNotice} from '../components/RelinkPanel';
@@ -59,6 +60,8 @@ interface Props {
   notify?: (toast: ModalData) => void;
   // the oldest recordings are cleaned up when the disk fills (a setting of the user)
   cleanup?: boolean;
+  // what an empty list explains depends on how the user has it recording
+  settings?: UserSettings;
 }
 
 export const AUTO_IMPORT_TOAST_ID = 'LibraryAutoImport';
@@ -91,6 +94,7 @@ export const VideosPage: React.FC<Props> = ({
   revision = 0,
   notify,
   cleanup = false,
+  settings,
 }) => {
   const {t, i18n} = useTranslation();
   // what is selected is a set of keys (game/file), not a position in a list: the list changes under the user (a new
@@ -177,6 +181,9 @@ export const VideosPage: React.FC<Props> = ({
           : withUnavailable(legacyVideos, unavailableVideos, sortBy, unavailable.items.length >= unavailable.total),
     [filtering, library.loading, library.items, legacyVideos, unavailableVideos, sortBy, unavailable.items.length, unavailable.total],
   );
+
+  // nothing in the library of this tab: there is nothing to search, filter or order
+  const bare = videos != null && videos.length === 0 && !filtering && game === 'All Games' && !missingCount.total;
 
   const byDay = isByDay(sortBy);
   const rows = useMemo(() => buildRows(videos ?? [], columns, byDay), [videos, columns, byDay]);
@@ -383,7 +390,7 @@ export const VideosPage: React.FC<Props> = ({
           <h1 className='page-title'>{t(TITLES[videoType] ?? videoType)}</h1>
           {size > 0 && <span className='text-sm text-muted'>{formatBytes(size)}</span>}
         </div>
-        <LibraryToolbar
+        {!bare && <LibraryToolbar
           sortBy={sortBy}
           onSort={(by) => requestVideos({game, sortBy: by})}
           text={text}
@@ -396,7 +403,7 @@ export const VideosPage: React.FC<Props> = ({
           missingOnly={missingOnly}
           onMissingOnly={setMissingOnly}
           missingCount={missingOnly ? (library.loading ? null : library.total) : missingCount.loading ? null : missingCount.total}
-        />
+        />}
         </div>
         {missingOnly && (
           <div role='status' className='text-sm text-muted'>
@@ -477,10 +484,18 @@ export const VideosPage: React.FC<Props> = ({
       )}
 
       {videos != null && videos.length === 0 && !filtering && (
-        <div className='flex h-full items-center justify-center text-muted'>{t('libraryEmpty')}</div>
+        <LibraryEmpty
+          tab={videoType}
+          game={game}
+          settings={settings}
+          onAllGames={() => requestVideos({game: 'All Games', sortBy})}
+          onImport={() => setImporting(true)}
+        />
       )}
 
-      {videos != null ? (
+      {videos == null ? (
+        <LibraryLoading />
+      ) : videos.length === 0 ? null : (
         <div
           ref={setCustomScrollParent}
           onScroll={(e) => setScrollPos((e.target as HTMLElement).scrollTop)}
@@ -504,24 +519,6 @@ export const VideosPage: React.FC<Props> = ({
               );
             }}
           />
-        </div>
-      ) : (
-        // loading spinner
-        <div className='flex items-center justify-center h-full'>
-          <svg
-            className='animate-spin w-20 h-20'
-            xmlns='http://www.w3.org/2000/svg'
-            width='16'
-            height='16'
-            fill='currentColor'
-            viewBox='0 0 16 16'
-          >
-            <path d='M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41zm-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9z'></path>
-            <path
-              fillRule='evenodd'
-              d='M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5.002 5.002 0 0 0 8 3zM3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9H3.1z'
-            ></path>
-          </svg>
         </div>
       )}
     </div>
