@@ -78,7 +78,7 @@ const queries = (prefix?: string) =>
 const last = (prefix: string) => queries(prefix).at(-1)!;
 
 const page = (videos: Video[], props: any = {}) => (
-  <VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={videos} size={0} scrollPos={0} setScrollPos={() => {}} {...props} />
+  <VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={videos} size={0} scroll={{ current: 0 }} {...props} />
 );
 
 beforeEach(() => {

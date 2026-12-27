@@ -62,7 +62,7 @@ const sent = (message: string) => posted.filter((p) => p.message === message);
 
 // the view of what is missing, with one missing reference in it
 const openMissing = (library: any) => {
-  render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+  render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scroll={{ current: 0 }} />);
   capabilities(library);
   fireEvent.click(screen.getByLabelText(/libraryMissingOnly/));
   answer(lastQuery().requestId, [item('gone.mp4')]);
@@ -158,7 +158,7 @@ describe('the suggestion of a remux in the view of what is missing', () => {
   });
 
   it('is not asked in the normal view', () => {
-    render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+    render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scroll={{ current: 0 }} />);
     capabilities(library);
     expect(sent('LibraryRemuxSuggest')).toHaveLength(0);
   });
