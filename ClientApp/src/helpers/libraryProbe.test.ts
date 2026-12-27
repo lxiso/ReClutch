@@ -12,7 +12,7 @@ vi.mock('./messenger', () => ({
   },
 }));
 
-import { NO_PROBE, parseProbeProgress, useLibraryProbe } from './libraryProbe';
+import { NO_PROBE, PROBE_REFRESH_MS, parseProbeProgress, useLibraryProbe } from './libraryProbe';
 
 const send = (message: string, payload: unknown) =>
   act(() => {
@@ -50,6 +50,27 @@ describe('the background work of the library, as the interface sees it', () => {
     rerender({ game: 'CS2', sortBy: 'Largest' });
     send('LibraryProbeProgress', { pending: 4, paused: false, updated: 3 });
     expect(posted).toEqual([{ message: 'RetrieveVideos', data: { game: 'CS2', sortBy: 'Largest', requestId: expect.stringMatching(/^rv\d+$/) } }]);
+  });
+
+  it('asks once in a while when the notices come in a row, and always after the last one', () => {
+    vi.useFakeTimers();
+    try {
+      const { unmount } = renderHook(() => useLibraryProbe({ game: 'G', sortBy: 'Latest' }));
+      for (let i = 0; i < 4; i++) send('LibraryProbeProgress', { pending: 4 - i, paused: false, updated: 1 });
+      expect(posted.length).toBe(1);
+      act(() => vi.advanceTimersByTime(PROBE_REFRESH_MS));
+      expect(posted.length).toBe(2);
+      // nothing else was made: nothing else is asked for
+      act(() => vi.advanceTimersByTime(PROBE_REFRESH_MS * 3));
+      expect(posted.length).toBe(2);
+      send('LibraryProbeProgress', { pending: 2, paused: false, updated: 1 });
+      send('LibraryProbeProgress', { pending: 1, paused: false, updated: 1 });
+      unmount();
+      vi.advanceTimersByTime(PROBE_REFRESH_MS * 3);
+      expect(posted.length).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops listening when it is unmounted', () => {

@@ -494,7 +494,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
       document.removeEventListener('mouseup', handleOnMouseUp);
       document.removeEventListener('wheel', handleWheelScroll);
     };
-  }, [bookmarks, contextMenuCtx, currentZoom, modalCtx?.isOpen]);
+  }, [bookmarks, contextMenuCtx, currentZoom, modalCtx?.isOpen, fps, game, video, external, duration, current?.metadata?.duration]);
 
   // another video: nothing of the last one is kept on the timeline
   useEffect(() => {
