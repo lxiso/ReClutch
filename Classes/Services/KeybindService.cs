@@ -50,7 +50,7 @@ namespace RePlays.Services {
                 globalHook.MouseReleased += OnMouseReleased;
                 globalHook.HookEnabled += (_, _) => hookReady?.TrySetResult();
                 HookRunning = true;
-                _ = RunHook();
+                new Thread(RunHook) { IsBackground = true, Name = "Global hook" }.Start();
             }
             catch (Exception e) {
                 HookRunning = false;
@@ -64,15 +64,16 @@ namespace RePlays.Services {
         private static GlobalHookType WantedHook() =>
             EditId != null || MouseKeys.UsedBy(HotkeyRegistry.Bindings) ? GlobalHookType.All : GlobalHookType.Keyboard;
 
-        // runs the hook, and runs it again with what is wanted then each time RefreshHook stops it
-        private static async Task RunHook() {
+        // runs the hook, and runs it again with what is wanted then each time RefreshHook stops it. All on this thread: RunAsync
+        // says that it ended before it has cleaned up, and the clean-up would then silence the hook that was started next
+        private static void RunHook() {
             try {
                 do {
                     stopRequested = false;
                     hookReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     hookType = WantedHook();
                     Logger.WriteLine($"The global hook listens to: {hookType}");
-                    await globalHook.RunAsync(hookType, true).ConfigureAwait(false);
+                    globalHook.Run(hookType);
                 } while (stopRequested && !stopped);
                 HookRunning = false;
             }
