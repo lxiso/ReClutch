@@ -182,7 +182,27 @@ namespace RePlays {
             }
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool ShutdownBlockReasonCreate(IntPtr hWnd, string reason);
+
+        private bool endingForShutdown;
+
+        // Windows is shutting down in the middle of a recording: it is asked to wait, with the reason on its screen, and goes on
+        // by itself when this process ends
+        private async void EndForShutdown() {
+            if (endingForShutdown) return;
+            endingForShutdown = true;
+            ShutdownBlockReasonCreate(Handle, T("Saving the recording..."));
+            await RecordingService.EndBeforeExitAsync();
+            Application.Exit();
+        }
+
         private void WindowsInterface_FormClosing(object sender, FormClosingEventArgs e) {
+            if (e.CloseReason == CloseReason.WindowsShutDown && RecordingService.IsBusy) {
+                e.Cancel = true;
+                EndForShutdown();
+                return;
+            }
             if (e.CloseReason != CloseReason.UserClosing) {
                 return;
             }

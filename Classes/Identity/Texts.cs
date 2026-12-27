@@ -102,6 +102,8 @@ namespace RePlays.Identity {
             ["An unexpected error occurred. Details were written to the logs."] = "Ocorreu um erro inesperado. Os detalhes estão nos logs.",
             ["This game could not be captured directly, and display capture is turned off. Turn it on in Settings > Capture to record it."] = "Não foi possível capturar este jogo diretamente, e a captura de monitor está desligada. Ligue em Configurações > Captura para gravar.",
             ["Unable to create folder {0}. Do you have permission to create it?"] = "Não foi possível criar a pasta {0}. Você tem permissão para criá-la?",
+            ["Saving the recording..."] = "Salvando a gravação...",
+            ["Recovered clips"] = "Clipes recuperados",
             ["The recording stopped because of an error. What was recorded until then was kept. Details were written to the logs."] = "A gravação parou por causa de um erro. O que foi gravado até ali foi mantido. Os detalhes estão nos logs.",
             ["The recorder could not start, so nothing is being recorded. Details were written to the logs."] = "O gravador não conseguiu iniciar, por isso nada está sendo gravado. Os detalhes estão nos logs.",
             ["Unable to save video"] = "Não foi possível salvar o vídeo",

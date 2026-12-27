@@ -168,7 +168,9 @@ namespace RePlays.Utils {
         }
 
         // restarts RePlays, installing a downloaded update on the way if there is one waiting
-        public static void Restart() {
+        public static async Task Restart() {
+            // before anything that waits for this process to end is started
+            await RecordingService.EndBeforeExitAsync();
             try {
                 manager ??= CreateManager();
                 if (manager.IsInstalled && IsSquirrelLayout()) {
@@ -202,6 +204,7 @@ namespace RePlays.Utils {
             catch (Exception exception) {
                 // better to keep the current instance running than to exit without a replacement
                 Logger.WriteLine("Error: Failed to restart ReClutch: " + exception.ToString());
+                RecordingService.ExitCancelled();
                 return;
             }
             Process.GetCurrentProcess().Kill(); // this is not a clean exit, need to look into why we can't cleanly exit
