@@ -250,13 +250,17 @@ export const VideosPage: React.FC<Props> = React.memo(({
 
   const byDay = isByDay(sortBy);
   const rows = useMemo(() => buildRows(videos ?? [], columns, byDay), [videos, columns, byDay]);
+  // making a formatter costs far more than using it, and there is a name for each day in view at every step of the scroll
+  const dayFormats = useMemo(
+    () => ({
+      thisYear: new Intl.DateTimeFormat(i18n.language, {day: 'numeric', month: 'long'}),
+      other: new Intl.DateTimeFormat(i18n.language, {day: 'numeric', month: 'long', year: 'numeric'}),
+    }),
+    [i18n.language],
+  );
   const dayName = (date: Date) => {
     const now = new Date();
-    const name = new Intl.DateTimeFormat(i18n.language, {
-      day: 'numeric',
-      month: 'long',
-      year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
-    }).format(date);
+    const name = (date.getFullYear() === now.getFullYear() ? dayFormats.thisYear : dayFormats.other).format(date);
     const ago = daysAgo(date, now);
     return ago === 0 ? t('libraryToday', {date: name}) : ago === 1 ? t('libraryYesterday', {date: name}) : name;
   };
@@ -313,7 +317,7 @@ export const VideosPage: React.FC<Props> = React.memo(({
 
   // whatever is no longer in the list is no longer selected
   useEffect(() => {
-    if (videos != null) setSelected((current) => pruneSelection(current, videos.map(selectionKey)));
+    if (videos != null) setSelected((current) => (current.size === 0 ? current : pruneSelection(current, videos.map(selectionKey))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videos]);
 
