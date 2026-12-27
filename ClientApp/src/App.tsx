@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import Player from './pages/Player';
 import VideosPage from './pages/VideosPage';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { HashRouter as Router, Route, Switch } from 'react-router-dom';
 import { Editor, EditorProjects } from './pages/Editor';
 import { postMessage, addEventListener, removeEventListener } from './helpers/messenger';
@@ -44,16 +44,17 @@ function App() {
   // @ts-ignore
   const [clips, setClips] = useState<Video[]>(null);
   const [clipTotal, setClipTotal] = useState(0);
-  const [clipScroll, setClipScroll] = useState(0);
   // @ts-ignore
   const [sessions, setSessions] = useState<Video[]>(null);
   const [sessionTotal, setSessionTotal] = useState(0);
-  const [sessionScroll, setSessionScroll] = useState(0);
   // screenshots of the library: only shown once there is one, since taking them is an experimental feature
   // @ts-ignore
   const [screenshots, setScreenshots] = useState<Video[]>(null);
   const [screenshotTotal, setScreenshotTotal] = useState(0);
-  const [screenshotScroll, setScreenshotScroll] = useState(0);
+  // where each list was left. Not state: it changes with every step of the scroll, and nothing is drawn from it
+  const sessionScroll = useRef(0);
+  const clipScroll = useRef(0);
+  const screenshotScroll = useRef(0);
   const [userSettings, setUserSettings] = useState<UserSettings>();
   // the probes and pictures the library makes behind the lists; when it has made something the lists are asked for again
   const probe = useLibraryProbe({ game, sortBy });
@@ -102,7 +103,11 @@ function App() {
     let message = eventData.message;
     let data = JSON.parse(eventData.data);
 
-    if (data && data.title !== 'Downloading') console.log(message, data);
+    // the console keeps what it is given while the window is open: not the lists (megabytes each), nor the clock of the
+    // recording, which comes ten times a second
+    if (message === 'RetrieveVideos') console.log(message);
+    else if (data && data.title !== 'Downloading' && data.id !== 'Recording')
+      console.log(message, data);
 
     switch (message) {
       case 'RetrieveVideos':
@@ -284,37 +289,40 @@ function App() {
     };
   }, [recentLinksMenuOpen]);
 
+  // the same objects while what they hold is the same: what reads them is not drawn again with every toast and every second of
+  // a recording
+  const modalContext = useMemo<ModalOptions>(
+    () => ({
+      setData: setModalData,
+      setOpen: setModalOpen,
+      isOpen: modalOpen,
+      setConfirm: (confirm) => setModalConfirm(() => confirm),
+    }),
+    [modalOpen],
+  );
+  const contextMenuContext = useMemo<ContextMenuOptions>(
+    () => ({
+      setItems: setContextMenuItems,
+      setPosition: (position) => {
+        setTimeout(() => {
+          contextMenuFocusEle.current!.focus();
+          setContextMenuPosition(position);
+        }, 1);
+      },
+    }),
+    [],
+  );
+  const playerVideos = useMemo(
+    () => (sessions != null ? sessions.concat(clips) : []),
+    [sessions, clips],
+  );
+
   if (!userSettings) return <Starting />;
 
   return (
     <Router>
-      <ModalContext.Provider
-        value={{
-          setData: (data) => {
-            setModalData(data);
-          },
-          setOpen: (open) => {
-            setModalOpen(open);
-          },
-          isOpen: modalOpen,
-          setConfirm: (confirm) => {
-            setModalConfirm(() => confirm);
-          },
-        }}
-      >
-        <ContextMenuContext.Provider
-          value={{
-            setItems: (items) => {
-              setContextMenuItems(items);
-            },
-            setPosition: (position) => {
-              setTimeout(() => {
-                contextMenuFocusEle.current!.focus();
-                setContextMenuPosition(position);
-              }, 1);
-            },
-          }}
-        >
+      <ModalContext.Provider value={modalContext}>
+        <ContextMenuContext.Provider value={contextMenuContext}>
           <div className={dark ? 'dark' : ''}>
             <Modal
               modalData={modalData}
@@ -369,8 +377,7 @@ function App() {
                       sortBy={sortBy}
                       videos={sessions}
                       size={sessionTotal}
-                      scrollPos={sessionScroll}
-                      setScrollPos={setSessionScroll}
+                      scroll={sessionScroll}
                     />
                   </Route>
                   <Route exact path='/clips'>
@@ -388,8 +395,7 @@ function App() {
                       sortBy={sortBy}
                       videos={clips}
                       size={clipTotal}
-                      scrollPos={clipScroll}
-                      setScrollPos={setClipScroll}
+                      scroll={clipScroll}
                     />
                   </Route>
                   <Route exact path='/screenshots'>
@@ -407,8 +413,7 @@ function App() {
                       sortBy={sortBy}
                       videos={screenshots}
                       size={screenshotTotal}
-                      scrollPos={screenshotScroll}
-                      setScrollPos={setScreenshotScroll}
+                      scroll={screenshotScroll}
                     />
                   </Route>
                   {/* <Route exact path="/uploads">  <VideosPage key={"Uploads"} videoType={"Uploads"} gameList={gameList} game={game} sortBy={sortBy} videos={clips} size={clipTotal}/></Route> */}
@@ -427,7 +432,7 @@ function App() {
                     )}
                   />
                   <Route exact path='/player/:game/:video/:videoType'>
-                    <Player videos={sessions != null ? sessions.concat(clips) : []} />
+                    <Player videos={playerVideos} />
                   </Route>
                 </Switch>
               </main>

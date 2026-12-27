@@ -1,6 +1,6 @@
 import Card from '../components/Card';
 import ScreenshotCard from '../components/ScreenshotCard';
-import React, {Dispatch, SetStateAction, useEffect, useMemo, useRef, useState} from 'react';
+import React, {MutableRefObject, useEffect, useMemo, useRef, useState} from 'react';
 import {Virtuoso} from 'react-virtuoso';
 import {postMessage} from '../helpers/messenger';
 import {requestVideos} from '../helpers/retrieveVideos';
@@ -50,8 +50,8 @@ interface Props {
   sortBy: string;
   videos: Video[];
   size: number;
-  scrollPos: number;
-  setScrollPos: Dispatch<SetStateAction<number>>;
+  // where the list was left, kept by the application while another page is open
+  scroll: MutableRefObject<number>;
   // what the library is still making behind the list (probes, pictures)
   probe?: ProbeStatus;
   // the last revision of the library the application heard of: the library is asked again when it changes
@@ -81,15 +81,85 @@ function pictureOf(video: Video): string | undefined {
   return video.thumbnail ? `${video.folder}/${encodeURIComponent(video.game)}/.thumbs/${video.thumbnail}` : undefined;
 }
 
-export const VideosPage: React.FC<Props> = ({
+interface CardActions {
+  select: (e: React.ChangeEvent<HTMLInputElement>, video: Video) => void;
+  removeReference: (video: Video) => void;
+  locate: (id: string) => void;
+}
+
+// one item of the list. While the list scrolls all the rows in view are asked for again at every step: the cards that did not
+// change are not drawn again
+const LibraryCard: React.FC<{
+  video: Video;
+  tab: string;
+  byDay: boolean;
+  checked: boolean;
+  canLocate: boolean;
+  locating: boolean;
+  actions: CardActions;
+}> = React.memo(({video, tab, byDay, checked, canLocate, locating, actions}) =>
+  isScreenshot(video, tab) ? (
+    <ScreenshotCard
+      byDay={byDay}
+      game={video.game}
+      fileName={video.fileName}
+      folder={video.folder}
+      thumb={video.thumbnail}
+      date={video.date}
+      size={video.size}
+      width={video.metadata.screenshot?.width}
+      height={video.metadata.screenshot?.height}
+      checked={checked}
+      state={video.state}
+      external={video.external}
+      mediaUrl={video.mediaUrl}
+      thumbUrl={video.thumbUrl}
+      onRemoveReference={() => actions.removeReference(video)}
+      onChange={(e) => actions.select(e, video)}
+    />
+  ) : (
+    <Card
+      byDay={byDay}
+      game={video.game}
+      video={video.fileName}
+      videoType={videoTab(video, tab)}
+      folder={video.folder}
+      date={video.date}
+      size={video.size}
+      duration={video.metadata.duration}
+      kills={video.metadata.kills}
+      assists={video.metadata.assists}
+      deaths={video.metadata.deaths}
+      champion={video.metadata.champion}
+      win={video.metadata.win}
+      thumb={video.thumbnail}
+      id={video.id}
+      external={video.external}
+      imported={video.imported}
+      mediaUrl={video.mediaUrl}
+      thumbUrl={video.thumbUrl}
+      state={video.state}
+      onRemoveReference={() => actions.removeReference(video)}
+      onLocate={canLocate && video.id ? () => actions.locate(video.id!) : undefined}
+      locating={locating}
+      bookmarks={video.metadata.bookmarks}
+      autoClip={video.metadata.autoClip}
+      clipInfo={video.metadata.clip}
+      checked={checked}
+      favorite={video.favorite}
+      onChange={(e) => actions.select(e, video)}
+    />
+  ),
+);
+
+export const VideosPage: React.FC<Props> = React.memo(({
   videoType,
   gameList,
   game,
   sortBy,
   videos: legacyVideos,
   size,
-  scrollPos,
-  setScrollPos,
+  scroll,
   probe,
   revision = 0,
   notify,
@@ -187,13 +257,17 @@ export const VideosPage: React.FC<Props> = ({
 
   const byDay = isByDay(sortBy);
   const rows = useMemo(() => buildRows(videos ?? [], columns, byDay), [videos, columns, byDay]);
+  // making a formatter costs far more than using it, and there is a name for each day in view at every step of the scroll
+  const dayFormats = useMemo(
+    () => ({
+      thisYear: new Intl.DateTimeFormat(i18n.language, {day: 'numeric', month: 'long'}),
+      other: new Intl.DateTimeFormat(i18n.language, {day: 'numeric', month: 'long', year: 'numeric'}),
+    }),
+    [i18n.language],
+  );
   const dayName = (date: Date) => {
     const now = new Date();
-    const name = new Intl.DateTimeFormat(i18n.language, {
-      day: 'numeric',
-      month: 'long',
-      year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
-    }).format(date);
+    const name = (date.getFullYear() === now.getFullYear() ? dayFormats.thisYear : dayFormats.other).format(date);
     const ago = daysAgo(date, now);
     return ago === 0 ? t('libraryToday', {date: name}) : ago === 1 ? t('libraryYesterday', {date: name}) : name;
   };
@@ -222,8 +296,8 @@ export const VideosPage: React.FC<Props> = ({
   // back to where the user was. The list knows the height of a row only after drawing it, so the end moves away on the way there:
   // it is tried again until it arrives
   useEffect(() => {
-    if (!customScrollParent || scrollPos <= 0) return;
-    const target = scrollPos;
+    const target = scroll.current;
+    if (!customScrollParent || target <= 0) return;
     let tries = 0;
     const timer = setInterval(() => {
       customScrollParent.scrollTop = target;
@@ -250,7 +324,7 @@ export const VideosPage: React.FC<Props> = ({
 
   // whatever is no longer in the list is no longer selected
   useEffect(() => {
-    if (videos != null) setSelected((current) => pruneSelection(current, videos.map(selectionKey)));
+    if (videos != null) setSelected((current) => (current.size === 0 ? current : pruneSelection(current, videos.map(selectionKey))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videos]);
 
@@ -274,14 +348,14 @@ export const VideosPage: React.FC<Props> = ({
 
   // what stays where the user keeps it (a reference) is never deleted from here: it is taken out of the library, by its id,
   // and the file is not touched. The two are asked for apart, each with its own answer
-  const referenceKeys = new Set((videos ?? []).filter((v) => v.external).map(selectionKey));
-  const selectedReferences = (videos ?? []).filter((v) => v.external && selected.has(selectionKey(v)));
+  const chosen = useMemo(() => (selected.size === 0 ? [] : (videos ?? []).filter((v) => selected.has(selectionKey(v)))), [videos, selected]);
+  const selectedReferences = chosen.filter((v) => v.external);
   // what is not there now cannot be sent to the trash either (there is nothing to move): it stays selected, for what can be done
   // with it (a favorite, a tag, taking a reference out of the library)
-  const keptKeys = new Set((videos ?? []).filter((v) => v.external || v.state).map(selectionKey));
+  const deletable = chosen.filter((v) => !v.external && !v.state);
   // the selected videos that can be in a montage, in the order they are shown
-  const montageClips = (videos ?? [])
-    .filter((v) => v.id && !v.state && selected.has(selectionKey(v)) && !isScreenshot(v, videoType))
+  const montageClips = chosen
+    .filter((v) => v.id && !v.state && !isScreenshot(v, videoType))
     .map((v) => makeClip(v.id!, v.metadata?.duration ?? 0))
     .filter((c): c is MontageClip => c !== null);
   const createMontage = () =>
@@ -289,22 +363,22 @@ export const VideosPage: React.FC<Props> = ({
       if (id) window.location.hash = `/editor/${id}`;
       else notify?.({id: 'EditorCreate', title: t(montageErrorKey(code)), progress: 0, progressMax: 0});
     });
-  const deletableCount = (videos ?? []).filter((v) => !v.external && !v.state && selected.has(selectionKey(v))).length;
 
   function onVideoDelete() {
     // by identity where the library knows the media (it goes to the trash, in the recordings folder), by name only for what
     // has no id yet
-    const files = (videos ?? []).filter((v) => !v.external && !v.state);
-    const ids = idsOf(selected, files).ids;
-    const filePaths = pathsOf(selected, files);
-    setSelected((current) => new Set([...current].filter((key) => keptKeys.has(key))));
+    const ids = idsOf(selected, deletable).ids;
+    const filePaths = pathsOf(selected, deletable);
+    const kept = new Set(chosen.filter((v) => v.external || v.state).map(selectionKey));
+    setSelected((current) => new Set([...current].filter((key) => kept.has(key))));
     if (ids.length > 0) mutations.mutate('trash', ids);
     if (filePaths.length > 0) postMessage('Delete', {filePaths});
   }
 
   function removeReferences(ids: string[]) {
     if (ids.length === 0) return;
-    setSelected((current) => new Set([...current].filter((key) => !referenceKeys.has(key))));
+    const references = new Set(selectedReferences.map(selectionKey));
+    setSelected((current) => new Set([...current].filter((key) => !references.has(key))));
     mutations.mutate('removeFromLibrary', ids);
   }
 
@@ -315,61 +389,15 @@ export const VideosPage: React.FC<Props> = ({
     setMissingOnly(false);
   }
 
-  const card = (video: Video) =>
-              isScreenshot(video, videoType) ? (
-                <ScreenshotCard
-                  key={selectionKey(video)}
-                  byDay={byDay}
-                  game={video.game}
-                  fileName={video.fileName}
-                  folder={video.folder}
-                  thumb={video.thumbnail}
-                  date={video.date}
-                  size={video.size}
-                  width={video.metadata.screenshot?.width}
-                  height={video.metadata.screenshot?.height}
-                  checked={selected.has(selectionKey(video))}
-                  state={video.state}
-                  external={video.external}
-                  mediaUrl={video.mediaUrl}
-                  thumbUrl={video.thumbUrl}
-                  onRemoveReference={() => removeReferences(video.id ? [video.id!] : [])}
-                  onChange={(e) => onVideoSelected(e, video)}
-                />
-              ) : (
-              <Card
-                key={selectionKey(video)}
-                  byDay={byDay}
-                game={video.game}
-                video={video.fileName}
-                videoType={videoTab(video, videoType)}
-                folder={video.folder}
-                date={video.date}
-                size={video.size}
-                duration={video.metadata.duration}
-                kills={video.metadata.kills}
-                assists={video.metadata.assists}
-                deaths={video.metadata.deaths}
-                champion={video.metadata.champion}
-                win={video.metadata.win}
-                thumb={video.thumbnail}
-                id={video.id}
-                external={video.external}
-                imported={video.imported}
-                mediaUrl={video.mediaUrl}
-                thumbUrl={video.thumbUrl}
-                state={video.state}
-                onRemoveReference={() => removeReferences(video.id ? [video.id!] : [])}
-                onLocate={canLocate && video.id ? () => relink.locate(video.id!) : undefined}
-                locating={relink.busyId !== null}
-                bookmarks={video.metadata.bookmarks}
-                autoClip={video.metadata.autoClip}
-                clipInfo={video.metadata.clip}
-                checked={selected.has(selectionKey(video))}
-                favorite={video.favorite}
-                onChange={(e) => onVideoSelected(e, video)}
-              />
-              );
+  // what the cards ask for goes through here, always to the latest functions of the page: a card gets the same object every time, so
+  // it is drawn again only when its own video changes
+  const latest = useRef({onVideoSelected, removeReferences, locate: relink.locate});
+  latest.current = {onVideoSelected, removeReferences, locate: relink.locate};
+  const actions = useRef<CardActions>({
+    select: (e, video) => latest.current.onVideoSelected(e, video),
+    removeReference: (video) => latest.current.removeReferences(video.id ? [video.id] : []),
+    locate: (id) => latest.current.locate(id),
+  }).current;
 
   return (
     // under the top bar, over the margins the other pages have
@@ -453,7 +481,7 @@ export const VideosPage: React.FC<Props> = ({
             unSelectAll={() => setSelected(new Set())}
             deleteSelected={() => onVideoDelete()}
             referenceCount={selectedReferences.length}
-            deletableCount={deletableCount}
+            deletableCount={deletable.length}
             onRemoveReferences={() => removeReferences(selectedReferences.map((v) => v.id!).filter(Boolean))}
             onMontage={montageClips.length > 0 ? createMontage : undefined}
             onFavorite={(value) => mutations.mutate(value ? 'favorite' : 'unfavorite', idsOf(selected, videos ?? []).ids)}
@@ -498,7 +526,9 @@ export const VideosPage: React.FC<Props> = ({
       ) : videos.length === 0 ? null : (
         <div
           ref={setCustomScrollParent}
-          onScroll={(e) => setScrollPos((e.target as HTMLElement).scrollTop)}
+          onScroll={(e) => {
+            scroll.current = (e.target as HTMLElement).scrollTop;
+          }}
           className='min-h-0 flex-auto overflow-y-auto px-8 pt-px'
         >
           <Virtuoso
@@ -514,7 +544,18 @@ export const VideosPage: React.FC<Props> = ({
               if (row.kind === 'day') return <h2 className='pb-3 pt-1 text-[15px] font-semibold'>{dayName(row.date)}</h2>;
               return (
                 <div className='grid' style={{gap: CARD_GAP, paddingBottom: CARD_GAP, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`}}>
-                  {videos.slice(row.start, row.end).map((video) => card(video))}
+                  {videos.slice(row.start, row.end).map((video) => (
+                    <LibraryCard
+                      key={selectionKey(video)}
+                      video={video}
+                      tab={videoType}
+                      byDay={byDay}
+                      checked={selected.has(selectionKey(video))}
+                      canLocate={canLocate}
+                      locating={relink.busyId !== null}
+                      actions={actions}
+                    />
+                  ))}
                 </div>
               );
             }}
@@ -524,6 +565,6 @@ export const VideosPage: React.FC<Props> = ({
     </div>
     </div>
   );
-};
+});
 
 export default VideosPage;
