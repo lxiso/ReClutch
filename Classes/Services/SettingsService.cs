@@ -252,10 +252,12 @@ namespace RePlays.Services {
         }
 
         public static void UpdateGpuManufacturer() {
-            if (_Settings.generalSettings != null) {
-                _Settings.generalSettings.device.gpuManufacturer = GetGpuManufacturer();
-                SaveSettings();
-            }
+            // it is the same card almost every time, and then there is nothing to write
+            string found = GetGpuManufacturer();
+            var device = _Settings.generalSettings?.device;
+            if (device == null || device.gpuManufacturer == found) return;
+            device.gpuManufacturer = found;
+            SaveSettings();
         }
     }
 }
