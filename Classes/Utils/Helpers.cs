@@ -246,39 +246,47 @@ namespace RePlays.Utils {
             return folderName;
         }
 
-        public static void GetAudioDevices() {
-            var outputCache = SettingsService.Settings.captureSettings.outputDevicesCache;
-            var inputCache = SettingsService.Settings.captureSettings.inputDevicesCache;
-            outputCache.Clear();
-            inputCache.Clear();
+        public static void GetAudioDevices() => SaveAudioDevices(FindAudioDevices());
+
+        // asks the system, which can take a second or more, and changes nothing: it can be done away from the window
+        public static (List<AudioDevice> Outputs, List<AudioDevice> Inputs) FindAudioDevices() {
+            List<AudioDevice> outputCache = [], inputCache = [];
             outputCache.Add(new("default", "Default Device", false));
             inputCache.Add(new("default", "Default Device", true, false));
 #if WINDOWS
             outputCache.Add(new("communications", "Default Communication Device", false));
             inputCache.Add(new("communications", "Default Communication Device", true, false));
-            ManagementObjectSearcher searcher = new("Select * From Win32_PnPEntity");
-            ManagementObjectCollection deviceCollection = searcher.Get();
-            foreach (ManagementObject obj in deviceCollection) {
-                if (obj == null) continue;
-                if (obj.Properties["PNPClass"].Value == null) continue;
-
-                if (obj.Properties["PNPClass"].Value.ToString() == "AudioEndpoint") {
-                    string id = obj.Properties["PNPDeviceID"].Value.ToString().Split('\\').Last();
+            try {
+                using ManagementObjectSearcher searcher = new("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass = 'AudioEndpoint'");
+                using ManagementObjectCollection deviceCollection = searcher.Get();
+                foreach (ManagementBaseObject obj in deviceCollection) {
+                    string id = obj["PNPDeviceID"].ToString().Split('\\').Last();
+                    string name = obj["Name"]?.ToString() ?? id;
                     bool isOutput = id.StartsWith("{0.0.0.00000000}");
-                    AudioDevice dev = new(id, obj.Properties["Name"].Value.ToString(), !isOutput) {
+                    AudioDevice dev = new(id, name, !isOutput) {
                         deviceId = id.ToLower(),
-                        deviceLabel = obj.Properties["Name"].Value.ToString(),
+                        deviceLabel = name,
                         deviceVolume = 100
                     };
                     if (isOutput) outputCache.Add(dev);
                     else inputCache.Add(dev);
                     Logger.WriteLine(dev.deviceId + " | " + dev.deviceLabel);
-
                 }
+            }
+            catch (Exception e) {
+                // the default devices are still there to record with
+                Logger.WriteLine("Could not list the audio devices: " + e.Message);
             }
 #else
             // TODO: Get audio devices on Linux
 #endif
+            return (outputCache, inputCache);
+        }
+
+        public static void SaveAudioDevices((List<AudioDevice> Outputs, List<AudioDevice> Inputs) found) {
+            var (outputCache, inputCache) = found;
+            SettingsService.Settings.captureSettings.outputDevicesCache = outputCache;
+            SettingsService.Settings.captureSettings.inputDevicesCache = inputCache;
             if (SettingsService.Settings.captureSettings.inputDevices.Count == 0) {
                 SettingsService.Settings.captureSettings.inputDevices.Add(inputCache[0]);
             }

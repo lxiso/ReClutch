@@ -10,6 +10,7 @@ using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 
 
@@ -24,11 +25,9 @@ using static RePlays.Utils.Functions;
 
 namespace RePlays.Services {
     public static class DetectionService {
-        static JsonElement[] gameDetectionsJson;
-        static JsonElement[] nonGameDetectionsJson;
-        static readonly HashSet<string> nonGameDetectionsCache = [];
-        static readonly string gameDetectionsFile = Path.Join(GetCfgFolder(), "gameDetections.json");
-        static readonly string nonGameDetectionsFile = Path.Join(GetCfgFolder(), "nonGameDetections.json");
+        // replaced as a whole when newer lists arrive
+        static volatile GameDetections gameDetections = GameDetections.Empty;
+        static volatile HashSet<string> nonGameExecutables = [];
         private static List<string> classBlacklist = ["plasmashell", "splashscreen", "splashwindow", "launcher", "cheat", "console", "amddvroverlaywindowclass",
         "splashclass"];
         private static List<string> classWhitelist = ["steam_app_", "unitywndclass", "unrealwindow", "riotwindowclass"];
@@ -108,48 +107,74 @@ namespace RePlays.Services {
             }
         }
 
+        const string GamesFile = "gameDetections.json", NonGamesFile = "nonGameDetections.json";
+
+        // the lists of the last run, or the ones the app came with, so that the window does not wait for the internet to open.
+        // Newer ones are fetched meanwhile and take their place
         public static void LoadDetections() {
-            gameDetectionsJson = DownloadDetections(gameDetectionsFile, "gameDetections.json");
-            nonGameDetectionsJson = DownloadDetections(nonGameDetectionsFile, "nonGameDetections.json");
-            LoadNonGameCache();
+            gameDetections = ReadLocal(GamesFile, GameDetections.Parse) ?? GameDetections.Empty;
+            nonGameExecutables = ReadLocal(NonGamesFile, ParseNonGames) ?? [];
+            Logger.WriteLine($"Detections: {gameDetections.Count} games, {nonGameExecutables.Count} other programs");
+#if !DEBUG
+            _ = Task.Run(UpdateDetections);
+#endif
         }
 
-        public static JsonElement[] DownloadDetections(string dlPath, string file) {
-            var result = "[]";
-
+        static T ReadLocal<T>(string file, Func<string, T> parse) where T : class {
+            string shipped = Path.Join(GetResourcesFolder(), "detections", file);
 #if DEBUG
-            dlPath = Path.Join(GetSolutionPath(), @"Resources/detections/", file);
-            Logger.WriteLine($"Debug: Using {file} from Resources folder instead.");
-            return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
+            string[] places = [shipped];
+#else
+            string[] places = [Path.Join(GetCfgFolder(), file), shipped];
 #endif
+            foreach (string place in places) {
+                try {
+                    if (File.Exists(place)) return parse(File.ReadAllText(place));
+                }
+                catch (Exception e) {
+                    Logger.WriteLine($"Unable to read detections: {place}. Error: {e.Message}");
+                }
+            }
+            return null;
+        }
+
+        static async Task UpdateDetections() {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            client.DefaultRequestHeaders.Add("User-Agent", AppIdentity.UserAgent);
+            bool changed = false;
+            if (await Download(client, GamesFile, GameDetections.Parse) is GameDetections games) {
+                gameDetections = games;
+                changed = true;
+            }
+            if (await Download(client, NonGamesFile, ParseNonGames) is HashSet<string> others) {
+                nonGameExecutables = others;
+                changed = true;
+            }
+            // a game that only the new list knows may be open already
+            if (changed && WindowService.IsStarted && RecordingService.ActiveRecorder is Recorders.LibObsRecorder { Connected: true } && !RecordingService.IsRecording) CheckTopLevelWindows();
+        }
+
+        // null when what is on the disk is the latest, or when there is no knowing. Only a list that can be read is saved
+        static async Task<T> Download<T>(HttpClient client, string file, Func<string, T> parse) where T : class {
+            string local = Path.Join(GetCfgFolder(), file);
             try {
-                // check if current file sha matches remote or not, if it does, we are already up-to-date
-                if (File.Exists(dlPath)) {
-                    var hash = GetGitSHA1Hash(dlPath);
-                    using var httpClient = new HttpClient();
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", AppIdentity.UserAgent);
-                    var getTask = httpClient.GetAsync(AppIdentity.DetectionsApiUrl(file));
-                    getTask.Wait();
-                    if (hash != "" && getTask.Result.Headers.ETag != null && getTask.Result.Headers.ETag.ToString().Contains(hash)) {
-                        return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
-                    }
+                if (File.Exists(local)) {
+                    string hash = GetGitSHA1Hash(local);
+                    using var answer = await client.GetAsync(AppIdentity.DetectionsApiUrl(file), HttpCompletionOption.ResponseHeadersRead);
+                    if (hash != "" && answer.Headers.ETag != null && answer.Headers.ETag.ToString().Contains(hash)) return null;
                 }
-                // download detections and verify hash
-                using (var httpClient = new HttpClient()) {
-                    var getTask = httpClient.GetStringAsync(AppIdentity.DetectionsDownloadUrl(file));
-                    getTask.Wait();
-                    result = getTask.Result;
-                }
-                File.WriteAllText(dlPath, result);
-                Logger.WriteLine($"Downloaded {file} sha1={GetGitSHA1Hash(dlPath)}");
+                string content = await client.GetStringAsync(AppIdentity.DetectionsDownloadUrl(file));
+                T list = parse(content);
+                string partial = local + ".new";
+                await File.WriteAllTextAsync(partial, content);
+                File.Move(partial, local, true);
+                Logger.WriteLine($"Downloaded {file} sha1={GetGitSHA1Hash(local)}");
+                return list;
             }
             catch (Exception e) {
                 Logger.WriteLine($"Unable to download detections: {file}. Error: {e.Message}");
-                if (File.Exists(dlPath)) {
-                    return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
-                }
+                return null;
             }
-            return JsonDocument.Parse(result).RootElement.EnumerateArray().ToArray();
         }
 
         /// <summary>
@@ -343,43 +368,10 @@ namespace RePlays.Services {
             }
             if (honorGlobalWhitelist && SettingsService.Settings.captureSettings.recordingMode == "whitelist") return (false, false, "Whitelist Mode");
 
-            try {
-                for (int x = 0; x < gameDetectionsJson.Length; x++) {
-                    JsonElement[] gameDetections = gameDetectionsJson[x].GetProperty("game_detection").EnumerateArray().ToArray();
-
-                    for (int y = 0; y < gameDetections.Length; y++) {
-                        bool d1 = gameDetections[y].TryGetProperty("gameexe", out JsonElement detection1);
-                        string exePattern = "";
-
-                        if (d1) {
-                            exePattern = detection1.GetString();
-                        }
-
-                        if (exePattern != null && exePattern.Length > 0) {
-                            exeFile = exeFile.Replace("\\", "/");
-                            // if the exeFile passed was not a fullpath
-                            if (exeFile == Path.GetFileName(exeFile)) {
-                                var exePatterns = exePattern.Split('|');
-                                for (int z = 0; z < exePatterns.Length; z++) {
-                                    exePattern = exePatterns[z].Split('/').Last();
-                                    if (exePatterns[z].Length > 0 && Regex.IsMatch(exeFile, "^" + exePattern + "$", RegexOptions.IgnoreCase)) {
-                                        Logger.WriteLine($"Regex Matched: input=\"{exeFile}\", pattern=\"^{exePattern}\"$");
-                                        return (true, HasForcedDisplayCapture(gameDetections[y]), gameDetectionsJson[x].GetProperty("title").ToString());
-                                    }
-                                }
-                            }
-                            else {
-                                if (Regex.IsMatch(exeFile, exePattern, RegexOptions.IgnoreCase)) {
-                                    Logger.WriteLine($"Regex Matched: input=\"{exeFile}\", pattern=\"{exePattern}\"");
-                                    return (true, HasForcedDisplayCapture(gameDetections[y]), gameDetectionsJson[x].GetProperty("title").ToString());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) {
-                Logger.WriteLine($"Exception occurred during gameDetections.json parsing: {ex.Message}");
+            var known = gameDetections.Find(exeFile);
+            if (known != null) {
+                Logger.WriteLine($"Regex Matched: input=\"{exeFile}\", pattern=\"{known.Pattern}\"");
+                return (true, known.ForceDisplayCapture, known.Title);
             }
 
             // TODO: also parse Epic games/Origin games
@@ -395,12 +387,6 @@ namespace RePlays.Services {
                     return (true, false, gameName);
             }
             return (false, false, "Game Unknown");
-        }
-
-        public static bool HasForcedDisplayCapture(JsonElement matchedGame) {
-            return matchedGame.TryGetProperty("force_display_capture", out JsonElement prop)
-                                            ? prop.GetBoolean()
-                                            : false;
         }
 
         public static bool IsMatchedNonGame(string executablePath) {
@@ -421,7 +407,7 @@ namespace RePlays.Services {
 
             if (KnownNonGames.Contains(executablePath)) return true;
 
-            if (nonGameDetectionsCache.Contains(Path.GetFileName(executablePath))) {
+            if (nonGameExecutables.Contains(Path.GetFileName(executablePath))) {
                 return true;
             }
 
@@ -482,28 +468,17 @@ namespace RePlays.Services {
             }
         }
 
-        private static void LoadNonGameCache() {
-            nonGameDetectionsCache.Clear();
-            try {
-                foreach (JsonElement nonGameDetection in nonGameDetectionsJson) {
-                    JsonElement[] detections = nonGameDetection.GetProperty("detections").EnumerateArray().ToArray();
-
-                    //Each "non-game" can have multiple .exe-files
-                    foreach (JsonElement detection in detections) {
-                        //Get the exe filename
-                        if (detection.TryGetProperty("detect_exe", out JsonElement detectExe)) {
-                            string[] jsonExePaths = detectExe.GetString().ToLower().Split('|');
-
-                            foreach (string jsonExePath in jsonExePaths) {
-                                nonGameDetectionsCache.Add(Path.GetFileName(jsonExePath));
-                            }
-                        }
-                    }
+        // the names of the executables, in lower case. Each "non-game" can have several
+        private static HashSet<string> ParseNonGames(string json) {
+            var names = new HashSet<string>();
+            using var document = JsonDocument.Parse(json);
+            foreach (JsonElement nonGame in document.RootElement.EnumerateArray()) {
+                foreach (JsonElement detection in nonGame.GetProperty("detections").EnumerateArray()) {
+                    if (!detection.TryGetProperty("detect_exe", out JsonElement detectExe)) continue;
+                    foreach (string path in detectExe.GetString().ToLower().Split('|')) names.Add(Path.GetFileName(path));
                 }
             }
-            catch (Exception ex) {
-                Logger.WriteLine($"Exception occurred during nonGameDetections.json parsing: {ex.Message}");
-            }
+            return names;
         }
     }
 }
