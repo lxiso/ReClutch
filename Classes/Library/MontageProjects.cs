@@ -47,7 +47,8 @@ namespace RePlays.Library {
 
     // State: ok | recovered (the file is damaged and this is the copy of the save before) | unreadable | newer (made by a later
     // version of the application)
-    public sealed record MontageProjectRow(string Id, string Name, DateTime? UpdatedAt, int Clips, double TotalSec, string State);
+    // Cover: the media of its first excerpt, whose picture stands for the project in the list
+    public sealed record MontageProjectRow(string Id, string Name, DateTime? UpdatedAt, int Clips, double TotalSec, string State, string Cover = null);
 
     // Project = what the host holds after the call (on a conflict, the one that won)
     public sealed record MontageOutcome(bool Ok, string Code, MontageProject Project = null, bool Recovered = false);
@@ -178,7 +179,7 @@ namespace RePlays.Library {
             lock (gate) {
                 return Load().Values
                     .OrderByDescending(e => e.Project?.UpdatedAt ?? DateTime.MinValue).ThenBy(e => e.Id, StringComparer.Ordinal)
-                    .Select(e => new MontageProjectRow(e.Id, e.Project?.Name, e.Project?.UpdatedAt, e.Project?.Clips.Count ?? 0, EditPlanner.Round(e.Project == null ? 0 : TotalSec(e.Project.Clips)), e.State))
+                    .Select(e => new MontageProjectRow(e.Id, e.Project?.Name, e.Project?.UpdatedAt, e.Project?.Clips.Count ?? 0, EditPlanner.Round(e.Project == null ? 0 : TotalSec(e.Project.Clips)), e.State, e.Project?.Clips.FirstOrDefault()?.MediaId))
                     .ToList();
             }
         }
