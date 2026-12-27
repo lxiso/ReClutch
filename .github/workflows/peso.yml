@@ -56,31 +56,3 @@ jobs:
           dotnet build bench/.bench/hooktest -c Release -o hook -clp:ErrorsOnly
           cp -r out/app hookapp && cp hook/hooktest.* hookapp/ && rm -f hookapp/hooktest.deps.json hookapp/RePlays.deps.json
           ls hookapp/hooktest*; cd hookapp && dotnet hooktest.dll
-      - name: Measure
-        if: hashFiles('bench/.bench/record-only') == ''
-        shell: pwsh
-        run: ./bench/.bench/measure.ps1 -App "$pwd/out/app"
-      - name: Log of the app
-        if: always()
-        shell: bash
-        run: cat out/cfg/logs.txt 2>/dev/null | cut -c1-260 | head -400
-      - name: Record
-        if: always()
-        shell: pwsh
-        run: |
-          dotnet build bench/.bench/game -c Release -o game -clp:ErrorsOnly
-          ./bench/.bench/record.ps1 -App "$pwd/out/app" -Game "$pwd/game/TestArena.exe"
-      - name: Log of the recording
-        if: always()
-        shell: bash
-        run: cut -c1-260 out/cfg/logs.txt | tail -400
-      - name: Window
-        if: always()
-        shell: pwsh
-        run: |
-          Push-Location app/ClientApp; npm ci --no-audit --no-fund 2>&1 | Select-Object -Last 2; npm run build 2>&1 | Select-Object -Last 3; Pop-Location
-          New-Item -ItemType Directory -Force out/app/ClientApp | Out-Null; Copy-Item -Recurse app/ClientApp/build out/app/ClientApp/build -Force
-          ./bench/.bench/window.ps1 -App "$pwd/out/app" -Out "$pwd/shots"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "shots-${{ strategy.job-index }}", path: shots }
