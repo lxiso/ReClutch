@@ -76,35 +76,16 @@ namespace RePlays.Services {
         // what the last load did, for the log and the tests
         public static MigrationResult LastMigration { get; private set; } = new(false, SettingsMigration.CurrentVersion, SettingsMigration.CurrentVersion);
 
+        private static readonly SettingsStore<SettingsJson> store = new(DiskFileOps.Instance, settingsFile, Parse, m => Logger.WriteLine(m));
+
         // true while the file on disk holds something that is not in memory and could not be put aside: it is
         // never written over, so the user's old settings are not lost to a save of defaults
-        public static bool FileProtected { get; private set; }
+        public static bool FileProtected => store.Protected;
 
         private static SettingsJson NewDefaults() {
             var defaults = new SettingsJson();
             defaults.NormalizeStageTwo();
             return defaults;
-        }
-
-        // the file cannot be used: it is kept under another name (never deleted) and this run goes on with
-        // the defaults, in memory. No second load: there is nothing left to read
-        private static void UseDefaultsKeepingFile(string file, string why) {
-            string aside = SettingsMigration.CorruptFileName(file, DateTime.Now);
-            var result = SettingsFiles.SetAside(DiskFileOps.Instance, file, aside, m => Logger.WriteLine(m));
-            _Settings = NewDefaults();
-            switch (result) {
-                case AsideResult.Moved:
-                    Logger.WriteLine($"The {why} settings were kept as {aside}, using default values");
-                    break;
-                case AsideResult.Copied:
-                    Logger.WriteLine($"The {why} settings were copied to {aside}, using default values");
-                    break;
-                default:
-                    FileProtected = true;
-                    Logger.WriteLine($"The {why} settings could not be kept aside, they stay in {file} and are not overwritten, using default values");
-                    ReportProtected();
-                    break;
-            }
         }
 
         private static void ReportProtected() {
@@ -116,49 +97,28 @@ namespace RePlays.Services {
             }
         }
 
+        private static SettingsJson Parse(JsonObject root) {
+            var migration = SettingsMigration.Apply(root);
+            LastMigration = migration;
+            if (migration.Changed) {
+                // the file of the version before is kept once, before anything of the new version is written
+                string backup = SettingsMigration.BackupFileName(settingsFile, migration.FromVersion);
+                if (!File.Exists(backup) && File.Exists(settingsFile)) File.Copy(settingsFile, backup);
+                Logger.WriteLine($"Migrated userSettings.json from v{migration.FromVersion} to v{migration.ToVersion}, the old file is {backup}");
+            }
+            var settings = JsonSerializer.Deserialize<SettingsJson>(root.ToJsonString());
+            settings.highlightSettings.Normalize();
+            settings.NormalizeStageTwo();
+            return settings;
+        }
+
+        // when the application opens. From then on the settings in memory are the ones that count: reading them again while
+        // another thread writes them could find the file busy, and the defaults would take their place
         public static void LoadSettings() {
-            FileProtected = false;
-            if (File.Exists(settingsFile)) {
-                string content = null;
-                try {
-                    content = File.ReadAllText(settingsFile);
-
-                    // Trim characters after the last closing bracket
-                    // Sometimes a bunch of junk chars gets saved after serializing for unknown reason...
-                    // Maybe because my settings json is located on a winbtrs drive and is corrupting it?
-                    // Not sure, but this fixes it...
-                    content = SettingsMigration.TrimTrailingJunk(content);
-
-                    var root = JsonNode.Parse(content)?.AsObject() ?? throw new JsonException("settings are not an object");
-                    var migration = SettingsMigration.Apply(root);
-                    LastMigration = migration;
-                    if (migration.Changed) {
-                        // the file of the version before is kept once, before anything of the new version is written
-                        string backup = SettingsMigration.BackupFileName(settingsFile, migration.FromVersion);
-                        if (!File.Exists(backup)) File.Copy(settingsFile, backup);
-                        Logger.WriteLine($"Migrated userSettings.json from v{migration.FromVersion} to v{migration.ToVersion}, the old file is {backup}");
-                    }
-
-                    _Settings = JsonSerializer.Deserialize<SettingsJson>(root.ToJsonString());
-                    _Settings.highlightSettings.Normalize();
-                    _Settings.NormalizeStageTwo();
-                    Logger.WriteLine("Loaded userSettings.json");
-                }
-                catch (JsonException ex) {
-                    Logger.WriteLine(ex.Message);
-                    UseDefaultsKeepingFile(settingsFile, "unreadable");
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-                    // the content was not even read: nothing is known about it, and it is not touched
-                    Logger.WriteLine("Could not read userSettings.json: " + ex.Message);
-                    _Settings = NewDefaults();
-                    FileProtected = true;
-                    ReportProtected();
-                }
-            }
-            else {
-                Logger.WriteLine($"{settingsFile} did not exist, using default values");
-            }
+            var source = store.Load(out var loaded);
+            _Settings = loaded ?? NewDefaults();
+            Logger.WriteLine($"Settings: {source}");
+            if (FileProtected) ReportProtected();
         }
 
         public static void SaveSettings(WebMessage webMessage) {
@@ -224,8 +184,7 @@ namespace RePlays.Services {
                 Logger.WriteLine("userSettings.json holds settings that could not be read or set aside, it was not overwritten");
                 WebMessage.DisplayModal(T("Your settings were not written to disk: the file on disk could not be read and is kept as it is. They apply until ReClutch is closed."), T("Settings"), "warning");
             }
-            else if (SettingsFiles.WriteAtomic(DiskFileOps.Instance, settingsFile, JsonSerializer.Serialize(settings, options), m => Logger.WriteLine(m))) {
-                Logger.WriteLine("Saved userSettings.json");
+            else if (store.Write(() => JsonSerializer.Serialize(Settings, options))) {
                 written = true;
             }
             else {

@@ -255,7 +255,7 @@ namespace RePlays.Library {
                 }
                 state.Items = items.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
                 string json = JsonSerializer.Serialize(state, LibraryJson.Options);
-                if (!SettingsFiles.WriteAtomic(fs, SnapshotPath, json, line => log?.Invoke(line))) return false;
+                if (!SettingsFiles.WriteAtomic(fs, SnapshotPath, json, line => log?.Invoke(line), durable: true)) return false;
                 try {
                     if (fs.Exists(JournalPath)) fs.Delete(JournalPath);
                     needsLeadingNewline = false;
