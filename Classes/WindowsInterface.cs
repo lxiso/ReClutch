@@ -142,6 +142,18 @@ namespace RePlays {
             }
         }
 
+        // the page of a minimized window gives back the memory it can do without, and stays as it was
+        private void RestWebView2(bool rest) {
+            try {
+                if (webView2 == null || webView2.IsDisposed || webView2.CoreWebView2 == null) return;
+                webView2.CoreWebView2.MemoryUsageTargetLevel = rest ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            }
+            catch (Exception e) {
+                // an older WebView2 does not have the memory level
+                Logger.WriteLine($"Could not put the interface to rest: {e.Message}");
+            }
+        }
+
         private void DisposeWebView2() {
             if (webView2 != null && !webView2.IsDisposed) {
                 try {
@@ -274,6 +286,7 @@ namespace RePlays {
         private void WindowsInterface_Resize(object sender, System.EventArgs e) {
             RefreshLoader();
 
+            RestWebView2(this.WindowState == FormWindowState.Minimized);
             if (this.WindowState != FormWindowState.Minimized) {
                 if (!firstTime) InitializeWebView2();
                 this.ShowInTaskbar = true;

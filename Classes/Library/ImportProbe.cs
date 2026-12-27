@@ -51,6 +51,7 @@ namespace RePlays.Library {
             foreach (string argument in arguments) info.ArgumentList.Add(argument);
             using var process = new Process { StartInfo = info };
             process.Start();
+            RePlays.Capture.BackgroundTool.Yield(process);
             // nothing is going to be typed to it
             try { process.StandardInput.Close(); } catch (Exception) { }
             // both pipes are read as it runs, or a program that writes much blocks on a full pipe until the time is up

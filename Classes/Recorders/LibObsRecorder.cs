@@ -315,13 +315,14 @@ namespace RePlays.Recorders {
             GetAvailableRateControls();
             HasNvidiaAudioSDK();
             GetAvailableFileFormats();
-
+            RestVideo();
         }
 
         const int RetryInterval = 2000; // 2 seconds
         const int MaxRetryAttempts = 20; // 20 retries
         public override async Task<bool> StartRecording() {
             if (output != IntPtr.Zero) return false;
+            lock (videoLock) videoInUse = true;
 
             // whatever the attempt opened (the profile of the session, the shortcuts of the game, sources,
             // encoders, the output) is released when it does not end started, so the next attempt resolves
@@ -1409,10 +1410,60 @@ namespace RePlays.Recorders {
             liveOutputHeight = ovi.output_height;
         }
 
+        // libobs draws its canvas for as long as it is open, recording or not, and it was as big and as fast as a recording. With
+        // nothing to record it is small and slow; every recording sets its own before it creates anything (StartRecordingCore)
+        // it is refused for a moment after a recording, while libobs is still putting the encoders away, so it is asked again
+        private static void RestVideo() {
+            int asked;
+            lock (videoLock) asked = videoInUse ? 0 : ++restAsked;
+            if (asked == 0) return;
+            _ = Task.Run(async () => {
+                for (int attempt = 0; attempt < 10; attempt++) {
+                    if (attempt > 0) await Task.Delay(500);
+                    lock (videoLock) {
+                        if (videoInUse || asked != restAsked) return;
+                        if (SetRestVideo() == 0) return;
+                    }
+                }
+                // it stays as it was, which only costs more
+                Logger.WriteLine("The video of libobs could not be put to rest");
+            });
+        }
+
+        // a recording (from its preparation to its release) has the video to itself
+        static readonly object videoLock = new();
+        static bool videoInUse;
+        static int restAsked;
+
+        private static int SetRestVideo() {
+            obs_video_info ovi = new() {
+                adapter = 0,
+#if WINDOWS
+                graphics_module = "libobs-d3d11",
+#else
+                graphics_module = "libobs-opengl",
+#endif
+                fps_num = 10,
+                fps_den = 1,
+                base_width = 320,
+                base_height = 180,
+                output_width = 320,
+                output_height = 180,
+                output_format = video_format.VIDEO_FORMAT_NV12,
+                gpu_conversion = true,
+                colorspace = video_colorspace.VIDEO_CS_DEFAULT,
+                range = video_range_type.VIDEO_RANGE_DEFAULT,
+                scale_type = obs_scale_type.OBS_SCALE_BILINEAR,
+            };
+            return obs_reset_video(ref ovi);
+        }
+
         private void ReleaseAll() {
             ReleaseOutput();
             ReleaseSources();
             ReleaseEncoders();
+            lock (videoLock) videoInUse = false;
+            RestVideo();
             // the session is over: the settings go back to the global ones and the shortcuts to the
             // global set, until the next game's profile is resolved
             ProfileService.EndSession();

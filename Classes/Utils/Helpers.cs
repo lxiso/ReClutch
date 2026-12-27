@@ -667,6 +667,7 @@ namespace RePlays.Utils {
                 StartInfo = startInfo
             };
             process.Start();
+            RePlays.Capture.BackgroundTool.Yield(process);
             var details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
 
             if (!File.Exists(thumbnailPath)) {
@@ -716,6 +717,7 @@ namespace RePlays.Utils {
             };
             foreach (string a in new[] { "-v", "error", "-y", "-i", imagePath, "-vf", "scale=640:-2", "-frames:v", "1", thumbnailPath }) startInfo.ArgumentList.Add(a);
             using var process = Process.Start(startInfo);
+            RePlays.Capture.BackgroundTool.Yield(process);
             string details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
             process.WaitForExit();
             if (!File.Exists(thumbnailPath)) Logger.WriteLine($"Failed to create the thumbnail of {imagePath}, details: {details}");
