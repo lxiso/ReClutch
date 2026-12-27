@@ -38,6 +38,9 @@ $out = @()
 Start-Sleep 15
 $out += Window 'no app, idle' 60
 $out += Window 'no app, mouse 1000/s' 20 { [Mice]::Move(20,1000) }
+foreach ($q in "Select * From Win32_PnPEntity", "SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass = 'AudioEndpoint'") {
+  $out += "audio query, 5 times: " + ((1..5 | % { [math]::Round((Measure-Command { ([wmisearcher]$q).Get() | % { $_.Properties['Name'].Value } }).TotalMilliseconds) }) -join ' ms, ') + " ms  [$q]"
+}
 $cfg = Join-Path (Split-Path $App) 'cfg'; New-Item -ItemType Directory -Force $cfg | Out-Null
 '{"generalSettings":{"startMinimized":true}}' | Set-Content "$cfg/userSettings.json"
 foreach ($round in 1..2) {
