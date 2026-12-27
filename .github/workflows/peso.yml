@@ -74,3 +74,13 @@ jobs:
         if: always()
         shell: bash
         run: cut -c1-260 out/cfg/logs.txt | tail -400
+      - name: Window
+        if: always()
+        shell: pwsh
+        run: |
+          Push-Location app/ClientApp; npm ci --no-audit --no-fund 2>&1 | Select-Object -Last 2; npm run build 2>&1 | Select-Object -Last 3; Pop-Location
+          New-Item -ItemType Directory -Force out/app/ClientApp | Out-Null; Copy-Item -Recurse app/ClientApp/build out/app/ClientApp/build -Force
+          ./bench/.bench/window.ps1 -App "$pwd/out/app" -Out "$pwd/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ strategy.job-index }}", path: shots }
