@@ -181,7 +181,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                       if (onConfirm !== undefined) onConfirm();
                     }}
                   >
-                    {modalData.confirmLabel ?? t('componentModalItem01')}
+                    {t('componentModalItem01')}
                   </button>
                 )}
                 {(icon === 'question' || icon === 'update' || cancel) && (

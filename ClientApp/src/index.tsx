@@ -158,8 +158,6 @@ declare global {
     setConfirm: (confirm: () => any) => any;
   }
   interface ModalData {
-    /** what the main button says, when it is not a confirmation */
-    confirmLabel?: string;
     /** room for two columns */
     wide?: boolean;
     id?: string | 'none';

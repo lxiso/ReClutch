@@ -376,7 +376,6 @@ export const Player: React.FC<Props> = ({ videos }) => {
     modalCtx?.setData({
       title: t('shortcutsTitle'),
       context: <ShortcutList />,
-      confirmLabel: t('shortcutsClose'),
       wide: true,
     });
     modalCtx?.setConfirm(() => {});
