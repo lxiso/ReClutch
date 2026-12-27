@@ -1,4 +1,3 @@
-import { useTranslation } from 'react-i18next';
 
 import Player from './pages/Player';
 import VideosPage from './pages/VideosPage';
@@ -9,6 +8,7 @@ import { postMessage, addEventListener, removeEventListener } from './helpers/me
 import ContextMenu from './components/ContextMenu';
 import { useRef } from 'react';
 import Settings from './pages/Settings';
+import { CorruptedTitle, CorruptedVideos } from './components/CorruptedVideos';
 import Modal from './components/Modal';
 import Starting from './components/Starting';
 import Toast from './components/Toast';
@@ -20,8 +20,6 @@ import { useLibraryChanged } from './helpers/libraryChanged';
 import { acceptVideos, requestVideos } from './helpers/retrieveVideos';
 
 function App() {
-  const { t } = useTranslation();
-
   const [contextMenuItems, setContextMenuItems] = useState<ContextMenuItem[]>();
   const [contextMenuPosition, setContextMenuPosition] = useState<ContextMenuPosition>({
     x: -100,
@@ -32,6 +30,10 @@ function App() {
   const [modalData, setModalData] = useState({});
   const [modalOpen, setModalOpen] = useState(false);
   const [modalConfirm, setModalConfirm] = useState(() => () => {});
+  // what a dialog does goes with it, answered or not: the next one, if it brings nothing of its own, must not do it
+  useEffect(() => {
+    if (!modalOpen) setModalConfirm(() => () => {});
+  }, [modalOpen]);
 
   const [toastList, setToastList] = useState<ModalData[]>([]);
   const [recording, setRecording] = useState<Recording | null>(null);
@@ -135,27 +137,8 @@ function App() {
         if (data.corrupted.length !== 0 && corruptedKey !== shownCorrupted.current) {
           shownCorrupted.current = corruptedKey;
           setModalData({
-            title: t('componentCorruptedVideoItem01').replace('$n', data.corrupted.length),
-            context: (
-              <>
-                <h1 className='pb-2'>{t('componentCorruptedVideoItem02')}</h1>
-                <div className='max-h-16 overflow-y-auto'>
-                  {data.corrupted.map((video: Video) => (
-                    <div
-                      className='font-semibold cursor-pointer hover:underline'
-                      key={`${video.game}/${video.fileName}`}
-                      onClick={() => {
-                        postMessage('ShowInFolder', {
-                          filePath: `${video.game}/${video.fileName}`,
-                        });
-                      }}
-                    >
-                      {video.game}/{video.fileName}
-                    </div>
-                  ))}
-                </div>
-              </>
-            ),
+            title: <CorruptedTitle count={data.corrupted.length} />,
+            context: <CorruptedVideos videos={data.corrupted} />,
           });
           setModalConfirm(() => () => {});
           setModalOpen(true);
