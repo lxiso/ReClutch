@@ -324,12 +324,13 @@ function App() {
               onConfirm={modalConfirm}
             />
             <div className='relative flex h-screen flex-col bg-ground text-ink'>
-              <div className='absolute inline-block text-left dropdown' style={{ zIndex: 9999 }}>
-                <input tabIndex={-1} ref={contextMenuFocusEle} className='w-0' />
-                <div className='absolute -top-1/3 opacity-0 invisible dropdown-menu transition-all duration-300 transform scale-95'>
-                  <ContextMenu items={contextMenuItems} position={contextMenuPosition} />
-                </div>
-              </div>
+              <input
+                tabIndex={-1}
+                aria-hidden
+                ref={contextMenuFocusEle}
+                className='pointer-events-none absolute w-0 opacity-0'
+              />
+              <ContextMenu items={contextMenuItems} position={contextMenuPosition} />
 
               <TopBar
                 recording={recording}
