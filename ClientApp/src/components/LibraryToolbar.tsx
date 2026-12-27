@@ -96,7 +96,7 @@ export const LibraryToolbar: React.FC<Props> = ({
 
   return (
     <div className='flex min-w-0 flex-wrap items-center gap-2' role='search'>
-      <label className='flex h-10 w-64 items-center gap-2.5 rounded-lg bg-panel px-3 text-muted focus-within:outline focus-within:outline-2 focus-within:outline-accent-text'>
+      <label className='flex h-10 w-64 min-w-0 max-w-[16rem] flex-shrink-0 flex-grow basis-40 items-center gap-2.5 rounded-lg bg-panel px-3 text-muted focus-within:outline focus-within:outline-2 focus-within:outline-accent-text'>
         <svg {...iconProps} className='flex-none'>
           <circle cx='11' cy='11' r='6' />
           <path d='M20 20l-4.5-4.5' />
@@ -127,7 +127,8 @@ export const LibraryToolbar: React.FC<Props> = ({
         </svg>
         {t('libraryFavorites')}
       </Toggle>
-      {onMissingOnly && (
+      {/* most of the time none is missing, and there is nothing to look at */}
+      {onMissingOnly && (missingOnly || missingCount !== 0) && (
         <Toggle checked={missingOnly} title={t('libraryMissingHint')} onChange={onMissingOnly}>
           {missingCount === null
             ? t('libraryMissingOnly')

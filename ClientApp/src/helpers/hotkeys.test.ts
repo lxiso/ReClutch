@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conflictsOf, findConflicts, formatChord, hasBlocking, newClipHotkey, normalizeChord } from './hotkeys';
+import { conflictsOf, findConflicts, formatChord, hasBlocking, newClipHotkey, normalizeChord, showKeys } from './hotkeys';
 
 const b = (id: string, ...keys: string[]) => ({ id, keys });
 
@@ -51,5 +51,15 @@ describe('shortcut conflicts', () => {
     expect(first).toMatchObject({ id: 'clip-30', seconds: 30, keys: [], disabled: false });
     expect(newClipHotkey([first], 30).id).toBe('clip-30-2');
     expect(newClipHotkey([], 0).id).toBe('clip-full');
+  });
+});
+
+describe('the keys as they are written on a keyboard', () => {
+  it('does not say which side a key is on, in the order they were chosen', () => {
+    expect(showKeys(['LeftControl', 'RightShift', 'F9'])).toBe('Ctrl + Shift + F9');
+    expect(showKeys(['LeftMeta', 'D1'])).toBe('Win + 1');
+    expect(showKeys(['PageUp'])).toBe('PgUp');
+    expect(showKeys([])).toBe('');
+    expect(showKeys(undefined)).toBe('');
   });
 });

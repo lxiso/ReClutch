@@ -4,6 +4,7 @@ using RePlays.Recorders;
 using RePlays.Utils;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Management;
@@ -80,9 +81,13 @@ namespace RePlays.Services {
         // never written over, so the user's old settings are not lost to a save of defaults
         public static bool FileProtected { get; private set; }
 
+        private static string SystemLanguage() => LanguageOf(CultureInfo.CurrentUICulture.Name, CultureInfo.InstalledUICulture.Name);
+
         private static SettingsJson NewDefaults() {
             var defaults = new SettingsJson();
             defaults.NormalizeStageTwo();
+            // nobody chose a language yet: the one of Windows, when the interface has it
+            defaults.generalSettings.language = SystemLanguage();
             return defaults;
         }
 
@@ -158,6 +163,7 @@ namespace RePlays.Services {
             }
             else {
                 Logger.WriteLine($"{settingsFile} did not exist, using default values");
+                _Settings.generalSettings.language = SystemLanguage();
             }
         }
 

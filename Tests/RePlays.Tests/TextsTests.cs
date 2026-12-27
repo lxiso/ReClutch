@@ -36,6 +36,24 @@ namespace RePlays.Tests {
             Assert.Empty(Texts.Portuguese.Keys.Except(used).Except(reasons));
         }
 
+        [Theory]
+        [InlineData("pt-BR", "pt")]
+        [InlineData("pt", "pt")]
+        [InlineData("en-US", "en")]
+        [InlineData("ru_RU", "ru")]
+        [InlineData("ja-JP", "en")]
+        [InlineData("", "en")]
+        [InlineData(null, "en")]
+        public void AFirstRunIsInTheLanguageOfTheSystem(string culture, string language) => Assert.Equal(language, Texts.LanguageOf(culture));
+
+        [Fact]
+        public void TheLanguagesAreTheOnesOfTheInterface() {
+            string locales = Path.Combine(Root(), "ClientApp", "src", "internationalization", "locales");
+            var files = Directory.EnumerateFiles(locales, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)).OrderBy(x => x);
+            Assert.Equal(files, Texts.Interface.OrderBy(x => x));
+            Assert.Equal("pt", Texts.LanguageOf("ja-JP", "pt-BR"));
+        }
+
         [Fact]
         public void ATranslationKeepsThePlaceholdersAndIsSafeInTheMessages() {
             static string Holes(string text) => string.Join(",", Regex.Matches(text, @"\{\d\}").Select(m => m.Value).Order());

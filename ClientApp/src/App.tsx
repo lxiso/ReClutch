@@ -18,6 +18,32 @@ import { useLibraryProbe } from './helpers/libraryProbe';
 import { useLibraryChanged } from './helpers/libraryChanged';
 import { acceptVideos, requestVideos } from './helpers/retrieveVideos';
 
+// before the settings arrive there is no theme and no language to follow: the page is dark, as the window behind it. It only
+// speaks when they take too long, so the user is not left with an empty window
+export const SLOW_START_MS = 8000;
+
+const Starting: React.FC = () => {
+  const { t } = useTranslation();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_START_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className='dark flex h-screen w-screen flex-col items-center justify-center gap-3 bg-ground px-8 text-center text-ink'>
+      {slow && (
+        <div role='alert' className='flex max-w-md flex-col items-center gap-2'>
+          <h1 className='text-xl font-semibold'>{t('startSlowTitle')}</h1>
+          <p className='text-sm leading-6 text-muted'>{t('startSlow')}</p>
+          <button type='button' className='btn mt-3' onClick={() => window.location.reload()}>
+            {t('startAgain')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 function App() {
   const { t } = useTranslation();
 
@@ -283,9 +309,7 @@ function App() {
     };
   }, [recentLinksMenuOpen]);
 
-  // This prevents the page from turning completely white in debug environment when page is refreshed
-  if (!userSettings)
-    return <div style={{ backgroundColor: '#121315', height: '100vh', width: '100vw' }}></div>;
+  if (!userSettings) return <Starting />;
 
   return (
     <Router>
@@ -363,6 +387,7 @@ function App() {
                       revision={libraryRevision}
                       notify={notify}
                       cleanup={userSettings.storageSettings?.autoManageSpace}
+                      settings={userSettings}
                       videoType={'Sessions'}
                       gameList={gameList}
                       game={game}
@@ -381,6 +406,7 @@ function App() {
                       revision={libraryRevision}
                       notify={notify}
                       cleanup={userSettings.storageSettings?.autoManageSpace}
+                      settings={userSettings}
                       videoType={'Clips'}
                       gameList={gameList}
                       game={game}
@@ -399,6 +425,7 @@ function App() {
                       revision={libraryRevision}
                       notify={notify}
                       cleanup={userSettings.storageSettings?.autoManageSpace}
+                      settings={userSettings}
                       videoType={'Screenshots'}
                       gameList={gameList}
                       game={game}
