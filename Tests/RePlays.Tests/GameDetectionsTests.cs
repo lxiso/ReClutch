@@ -62,6 +62,7 @@ namespace RePlays.Tests {
         public void Something_else_than_a_list_is_refused() {
             Assert.ThrowsAny<JsonException>(() => GameDetections.Parse("{}"));
             Assert.ThrowsAny<JsonException>(() => GameDetections.Parse("<html>"));
+            Assert.ThrowsAny<JsonException>(() => GameDetections.Parse("[]"));
         }
 
         // the list the app ships, asked the way it was asked before (every expression, in order) and through the index

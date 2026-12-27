@@ -478,6 +478,7 @@ namespace RePlays.Services {
                     foreach (string path in detectExe.GetString().ToLower().Split('|')) names.Add(Path.GetFileName(path));
                 }
             }
+            if (names.Count == 0) throw new JsonException("the list of programs that are not games is empty");
             return names;
         }
     }

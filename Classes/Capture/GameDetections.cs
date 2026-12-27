@@ -22,7 +22,7 @@ namespace RePlays.Capture {
 
         public int Count => entries.Length;
 
-        // throws a JsonException when it is not the list
+        // throws a JsonException when it is not the list, or has no game: with that one the app would recognize nothing
         public static GameDetections Parse(string json) {
             using var document = JsonDocument.Parse(json);
             if (document.RootElement.ValueKind != JsonValueKind.Array) throw new JsonException("the game detections are not a list");
@@ -38,6 +38,7 @@ namespace RePlays.Capture {
                     entries.Add(new Entry(title, force, pattern, RequiredTexts(pattern)));
                 }
             }
+            if (entries.Count == 0) throw new JsonException("the list of games is empty");
             return new GameDetections(entries.ToArray());
         }
 
