@@ -31,9 +31,7 @@ namespace RePlays.Uploaders {
                 using (var formDataContent = new MultipartFormDataContent()) {
                     var titleContent = new StringContent(title);
                     var fileContent = new ProgressableStreamContent(new StreamContent(File.OpenRead(file)), 4096,
-                        (sent, total) => {
-                            WebMessage.DisplayToast(id, title, T("Upload"), "none", (long)((float)sent / total * 100), 100);
-                        }
+                        percent => WebMessage.DisplayToast(id, title, T("Upload"), "none", percent, 100)
                     );
                     formDataContent.Add(fileContent, "file", "video.mp4");
                     formDataContent.Add(titleContent, "title");
