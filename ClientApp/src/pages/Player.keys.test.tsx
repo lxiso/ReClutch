@@ -194,3 +194,68 @@ describe('a video that does not play', () => {
     expect(screen.getByText('playerGoneTitle')).toBeInTheDocument();
   });
 });
+
+describe('full screen', () => {
+  let full: Element | null = null;
+  const change = (to: Element | null) => {
+    full = to;
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')));
+  };
+  beforeEach(() => {
+    full = null;
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => full });
+    HTMLElement.prototype.requestFullscreen = vi.fn(function (this: HTMLElement) {
+      change(this);
+      return Promise.resolve();
+    });
+    document.exitFullscreen = vi.fn(() => (change(null), Promise.resolve()));
+  });
+  const controls = () => screen.queryByTestId('full-screen-controls');
+
+  it('is entered and left with Alt + F, not with F, AltGr + F or a held key', () => {
+    open();
+    press('f');
+    press('f', { altKey: true, ctrlKey: true });
+    press('f', { altKey: true, repeat: true });
+    expect(controls()).toBeNull();
+    press('f', { altKey: true });
+    expect(full).toBe(screen.getByTestId('player-video'));
+    expect(controls()).toBeInTheDocument();
+    press('F', { altKey: true });
+    expect(controls()).toBeNull();
+  });
+
+  it('is entered with two clicks on the video and with its button, and follows the browser out of it', () => {
+    open();
+    fireEvent.doubleClick(screen.getByTestId('player-video'));
+    expect(controls()).toBeInTheDocument();
+    // Escape is taken by the browser, which only tells what came of it
+    change(null);
+    expect(controls()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'playerFullScreen' }));
+    expect(controls()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'playerExitFullScreen' }));
+    expect(controls()).toBeNull();
+  });
+
+  it('marks and says so, but does not touch the cuts, which are not in view', () => {
+    open();
+    press('f', { altKey: true });
+    press('c');
+    press('s');
+    expect(document.querySelectorAll('[data-cut]')).toHaveLength(0);
+    press('m');
+    expect(markers()).toHaveLength(1);
+    expect(screen.getByText('playerMarked')).toBeInTheDocument();
+    press('ArrowUp');
+    expect(screen.getByText('playerItem05 55%')).toBeInTheDocument();
+  });
+
+  it('is left for the list of shortcuts, which would open under the video', () => {
+    open();
+    press('f', { altKey: true });
+    press('?', { shiftKey: true });
+    expect(controls()).toBeNull();
+    expect(modal.setOpen).toHaveBeenCalledWith(true);
+  });
+});

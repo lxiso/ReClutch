@@ -168,6 +168,8 @@ namespace RePlays {
                 webView2.Dispose();
                 webView2 = null;
             }
+            // the page that asked for it is gone
+            SetFullScreen(false);
             System.GC.Collect();
             System.GC.WaitForPendingFinalizers();
             System.GC.Collect();
@@ -202,6 +204,7 @@ namespace RePlays {
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("replays.app", Application.StartupPath + "/ClientApp/build/", CoreWebView2HostResourceAccessKind.Allow);
             webView2.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
 #endif
+            webView2.CoreWebView2.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(webView2?.CoreWebView2?.ContainsFullScreenElement == true);
             webView2.CoreWebView2.Navigate("https://replays.app/preload.html");
         }
 
@@ -272,6 +275,8 @@ namespace RePlays {
             if (SettingsService.Settings.generalSettings.closeToTray) {
                 e.Cancel = true;
             }
+            // before it is hidden, so that it opens again with the size it had
+            SetFullScreen(false);
             this.WindowState = FormWindowState.Minimized;
             this.FormBorderStyle = FormBorderStyle.SizableToolWindow;
             this.Opacity = 0;
@@ -290,8 +295,10 @@ namespace RePlays {
             if (this.WindowState != FormWindowState.Minimized) {
                 if (!firstTime) InitializeWebView2();
                 this.ShowInTaskbar = true;
-                _PreviousWindowState = WindowState;
-                _PreviousSize = Size;
+                if (!fullScreen) {
+                    _PreviousWindowState = WindowState;
+                    _PreviousSize = Size;
+                }
             }
         }
 
@@ -342,7 +349,11 @@ namespace RePlays {
 
         private void ActivateFormAndRestoreWindowState() {
             this.Activate();
-            if (this.WindowState == FormWindowState.Minimized) {
+            if (this.WindowState == FormWindowState.Minimized && fullScreen) {
+                this.WindowState = FormWindowState.Normal;
+                this.BringToFront();
+            }
+            else if (this.WindowState == FormWindowState.Minimized) {
                 this.Opacity = 100;
                 this.FormBorderStyle = FormBorderStyle.Sizable;
                 this.WindowState = _PreviousWindowState;
