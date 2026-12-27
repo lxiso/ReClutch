@@ -50,7 +50,7 @@ namespace RePlays.Services {
                 globalHook.MouseReleased += OnMouseReleased;
                 globalHook.HookEnabled += (_, _) => hookReady?.TrySetResult();
                 HookRunning = true;
-                new Thread(RunHook) { IsBackground = true, Name = "Global hook" }.Start();
+                new Thread(RunHook) { IsBackground = true, Name = "Global hook runs" }.Start();
             }
             catch (Exception e) {
                 HookRunning = false;
@@ -64,8 +64,8 @@ namespace RePlays.Services {
         private static GlobalHookType WantedHook() =>
             EditId != null || MouseKeys.UsedBy(HotkeyRegistry.Bindings) ? GlobalHookType.All : GlobalHookType.Keyboard;
 
-        // runs the hook, and runs it again with what is wanted then each time RefreshHook stops it. All on this thread: RunAsync
-        // says that it ended before it has cleaned up, and the clean-up would then silence the hook that was started next
+        // runs the hook, and runs it again with what is wanted then each time RefreshHook stops it. RunAsync is not used
+        // because it says that it ended before it has cleaned up, and the clean-up would then silence the hook that was started next
         private static void RunHook() {
             try {
                 do {
@@ -73,9 +73,17 @@ namespace RePlays.Services {
                     hookReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     hookType = WantedHook();
                     Logger.WriteLine($"The global hook listens to: {hookType}");
-                    globalHook.Run(hookType);
+                    // each run has a thread of its own, since stopping it leaves behind a request to quit that would end the next one
+                    Exception failure = null;
+                    var run = new Thread(() => {
+                        try { globalHook.Run(hookType); } catch (Exception e) { failure = e; }
+                    }) { IsBackground = true, Name = "Global hook" };
+                    run.Start();
+                    run.Join();
+                    if (failure != null) throw failure;
                 } while (stopRequested && !stopped);
                 HookRunning = false;
+                if (!stopped) Logger.WriteLine("The global keyboard hook ended by itself, shortcuts are unavailable");
             }
             catch (Exception e) {
                 HookRunning = false;
