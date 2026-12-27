@@ -135,7 +135,7 @@ namespace RePlays {
             StartLibraryWatch();
             KeybindService.Start();
             PurgeTempVideos();
-            PurgeStaging();
+            RecoverStagedReplays();
             Updater.RemoveSquirrelLeftovers();
             Updater.CheckForUpdates();
 
@@ -165,6 +165,8 @@ namespace RePlays {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new WindowsInterface());
+            // the window is gone, so nothing of the recorder can be waiting for this thread
+            System.Threading.Tasks.Task.Run(RecordingService.EndBeforeExitAsync).Wait();
             (Process.GetCurrentProcess()).Kill(); // this is not a clean exit, need to look into why we can't cleanly exit
 #else
             Directory.SetCurrentDirectory(AppContext.BaseDirectory); //Necessary for libobs in debug(?)

@@ -277,6 +277,20 @@ namespace RePlays.Services {
             }
         }
 
+        // long enough for the clips that wait to be cut and for the file to close, and not for a recorder that hangs
+        private static readonly TimeSpan exitLimit = TimeSpan.FromSeconds(30);
+
+        public static bool IsBusy => transitions.State != RecordingState.Idle;
+
+        // before the process ends (the tray, an update, Windows shutting down): the bookmarks, the stats of the game and the clips
+        // that wait are written when a recording ends, and would be lost with it
+        public static async Task EndBeforeExitAsync() {
+            if (IsBusy) Logger.WriteLine("The application is closing, ending the recording first");
+            if (!await transitions.CloseAsync(EndRecordingAsync, exitLimit)) Logger.WriteLine("The recording did not end in time, closing anyway");
+        }
+
+        public static void ExitCancelled() => transitions.Reopen();
+
         // closes what is open and ends the session. On the thread pool: a stop can be asked for from a thread of libobs, which
         // cannot wait for itself
         private static Task EndRecordingAsync() => Task.Run(async () => {
@@ -310,6 +324,8 @@ namespace RePlays.Services {
 
         // apart from the stop, so that a game that opens now does not wait for the cleanup of the disk
         private static async Task AfterRecordingAsync() {
+            // the application is leaving, and it does the same when it opens
+            if (transitions.Closed) return;
             try {
                 await Task.Delay(500);
                 if (windowsMissed) {

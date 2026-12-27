@@ -952,23 +952,29 @@ namespace RePlays.Utils {
             }
         }
 
-        // the replays that were saved to be cut and never were (the app closed or crashed in between).
-        // At startup nothing is recording, so nothing in the staging folder is still needed
-        public static void PurgeStaging() {
+        // the replays that were saved to be cut and never were (the app closed or crashed in between)
+        public static void RecoverStagedReplays() {
             try {
-                string staging = Path.Combine(GetPlaysFolder(), RePlays.Recorders.LibObsRecorder.StagingFolder);
-                if (!Directory.Exists(staging)) return;
-                foreach (string file in Directory.GetFiles(staging)) {
+                var files = RePlays.Library.StagedReplays.Find(Path.Combine(GetPlaysFolder(), RePlays.Recorders.LibObsRecorder.StagingFolder));
+                if (files.Count == 0) return;
+                string folder = Path.Combine(GetPlaysFolder(), MakeValidFolderNameSimple(RePlays.Identity.Texts.T("Recovered clips")));
+                Task.Run(() => {
                     try {
-                        File.Delete(file);
+                        var recovered = RePlays.Library.StagedReplays.Recover(files, folder, GetVideoDuration, DateTime.UtcNow, m => Logger.WriteLine(m));
+#if RELEASE && WINDOWS
+                        const bool webView = true;
+#else
+                        const bool webView = false;
+#endif
+                        if (recovered.Count > 0) WebMessage.SendMessage(GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, webView));
                     }
                     catch (Exception e) {
-                        Logger.WriteLine($"Failed to delete staged replay {file} : {e.Message}");
+                        Logger.WriteLine("Failed to recover the replays that were not cut: " + e);
                     }
-                }
+                });
             }
             catch (Exception e) {
-                Logger.WriteLine("Failed to purge the staging folder: " + e.Message);
+                Logger.WriteLine("Failed to look for replays that were not cut: " + e.Message);
             }
         }
 

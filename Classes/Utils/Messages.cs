@@ -702,7 +702,7 @@ namespace RePlays.Utils {
                     break;
 #if WINDOWS
                 case "Restart":
-                    Updater.Restart();
+                    await Updater.Restart();
                     break;
 #endif
                 default:
