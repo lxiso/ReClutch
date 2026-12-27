@@ -261,7 +261,9 @@ namespace RePlays.Utils {
     public class StorageSettings {
         private string _videoSaveDir = Functions.DefaultPlaysFolder();
         public string videoSaveDir { get { return _videoSaveDir; } set { _videoSaveDir = value; } }
-        private string _tempSaveDir = Path.Join(Path.GetTempPath(), "Plays");
+        // the application's own: what is left in it is deleted at every start (see TempVideoCleaner)
+        public static string DefaultTempFolder => Path.Join(Path.GetTempPath(), "Plays");
+        private string _tempSaveDir = DefaultTempFolder;
         public string tempSaveDir { get { return _tempSaveDir; } set { _tempSaveDir = value; } }
         public List<string> _extraVideoSaveDir = new();
         public List<string> extraVideoSaveDir { get { return _extraVideoSaveDir; } set { _extraVideoSaveDir = value; } }
