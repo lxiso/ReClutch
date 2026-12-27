@@ -107,7 +107,7 @@ describe('editing and using markers', () => {
     expect(video.currentTime).toBe(20);
     expect((screen.getByTestId('marker-label') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByTestId('marker-time') as HTMLInputElement).disabled).toBe(true);
-    expect((document.querySelector('button[title="playerItem09"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'playerMark' }) as HTMLButtonElement).disabled).toBe(true);
     expect(posted.some((p) => p.message === 'UpdateBookmarks')).toBe(false);
   });
 });

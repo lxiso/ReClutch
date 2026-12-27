@@ -64,7 +64,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
             leaveFrom='opacity-100 translate-y-0 sm:scale-100'
             leaveTo='opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95'
           >
-            <div className='inline-block align-bottom bg-panel border border-line rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full'>
+            <div className={`inline-block align-bottom bg-panel border border-line rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:w-full ${modalData.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`}>
               <div className='px-4 pt-5 pb-4 sm:p-6 sm:pb-4'>
                 <div className='sm:flex sm:items-start'>
                   {icon !== 'none' && icon !== undefined && (
@@ -181,7 +181,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                       if (onConfirm !== undefined) onConfirm();
                     }}
                   >
-                    {t('componentModalItem01')}
+                    {modalData.confirmLabel ?? t('componentModalItem01')}
                   </button>
                 )}
                 {(icon === 'question' || icon === 'update' || cancel) && (
