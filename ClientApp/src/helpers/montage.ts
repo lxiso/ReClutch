@@ -78,6 +78,15 @@ export function startOf(clips: MontageClip[], index: number): number {
   for (let i = 0; i < index; i++) at += lengthOf(clips[i]) - overlapOf(clips, i);
   return at;
 }
+// the same for all of them at once
+export function startsOf(clips: MontageClip[]): number[] {
+  let at = 0;
+  return clips.map((clip, i) => {
+    const start = at;
+    at += lengthOf(clip) - overlapOf(clips, i);
+    return start;
+  });
+}
 export const totalOf = (clips: MontageClip[]) => (clips.length ? startOf(clips, clips.length - 1) + lengthOf(clips[clips.length - 1]) : 0);
 
 // a moment of the montage as an excerpt and a moment of its video (in a dissolve, the one that is ending). The end of the montage
