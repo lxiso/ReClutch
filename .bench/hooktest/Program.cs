@@ -17,7 +17,7 @@ static class P {
     var ks = asm.GetType("RePlays.Services.KeybindService"); var reg = asm.GetType("RePlays.Services.HotkeyRegistry");
     var type = ks.GetField("hookType", F); if (type == null) { Console.WriteLine("version without the change"); return 0; }
     var log = new System.IO.StringWriter(); var con = Console.Out; asm.GetType("RePlays.Utils.Logger").GetField("IsConsole").SetValue(null, true);
-    Func<Action,string> During = a => { var w = TextWriter(); Console.SetOut(w); a(); Thread.Sleep(300); Console.SetOut(con); return w.ToString(); };
+    Func<Action,string> During = a => { var w = new System.IO.StringWriter(); Console.SetOut(System.IO.TextWriter.Synchronized(w)); a(); Thread.Sleep(300); Console.SetOut(con); return w.ToString(); };
     Func<string> Type = () => type.GetValue(null).ToString();
     Action<string> Edit = id => ks.GetProperty("EditId", F).SetValue(null, id);
     Func<string> Keys = () => string.Join(",", ((IEnumerable)reg.GetProperty("Bindings").GetValue(null)).Cast<object>().Where(b => (string)b.GetType().GetProperty("Id").GetValue(b) == "CreateBookmark").Select(b => string.Join("+", (string[])b.GetType().GetProperty("Keys").GetValue(b))));
@@ -36,5 +36,4 @@ static class P {
     Check("after opening and closing the choice ten times: "+Type(), Type()=="Keyboard"); Check("F8 fires", During(() => Key(0x77)).Contains("Key: [F8]"));
     return bad;
   }
-  static System.IO.TextWriter TextWriter() => System.IO.TextWriter.Synchronized(new System.IO.StringWriter());
 }
