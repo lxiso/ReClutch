@@ -134,8 +134,6 @@ namespace RePlays {
         }
 
         private void DisposeWebView2() {
-            // the page that asked for it is going away
-            SetFullScreen(false);
             if (webView2 != null && !webView2.IsDisposed) {
                 webView2.CoreWebView2.PermissionRequested -= CoreWebView2PermissionRequested;
                 webView2.CoreWebView2InitializationCompleted -= CoreWebView2InitializationCompleted;
@@ -143,6 +141,8 @@ namespace RePlays {
                 webView2.Dispose();
                 webView2 = null;
             }
+            // the page that asked for it is gone
+            SetFullScreen(false);
             System.GC.Collect();
             System.GC.WaitForPendingFinalizers();
             System.GC.Collect();
