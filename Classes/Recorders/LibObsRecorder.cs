@@ -315,7 +315,7 @@ namespace RePlays.Recorders {
             GetAvailableRateControls();
             HasNvidiaAudioSDK();
             GetAvailableFileFormats();
-
+            RestVideo();
         }
 
         const int RetryInterval = 2000; // 2 seconds
@@ -1409,10 +1409,38 @@ namespace RePlays.Recorders {
             liveOutputHeight = ovi.output_height;
         }
 
+        // libobs draws its canvas for as long as it is open, recording or not, and it was as big and as fast as a recording. With
+        // nothing to record it is small and slow; every recording sets its own before it creates anything (StartRecordingCore)
+        private static void RestVideo() {
+            obs_video_info ovi = new() {
+                adapter = 0,
+#if WINDOWS
+                graphics_module = "libobs-d3d11",
+#else
+                graphics_module = "libobs-opengl",
+#endif
+                fps_num = 10,
+                fps_den = 1,
+                base_width = 320,
+                base_height = 180,
+                output_width = 320,
+                output_height = 180,
+                output_format = video_format.VIDEO_FORMAT_NV12,
+                gpu_conversion = true,
+                colorspace = video_colorspace.VIDEO_CS_DEFAULT,
+                range = video_range_type.VIDEO_RANGE_DEFAULT,
+                scale_type = obs_scale_type.OBS_SCALE_BILINEAR,
+            };
+            int code = obs_reset_video(ref ovi);
+            // it stays as it was, which only costs more
+            if (code != 0) Logger.WriteLine($"The video of libobs could not be put to rest: {(VideoResetError)code}");
+        }
+
         private void ReleaseAll() {
             ReleaseOutput();
             ReleaseSources();
             ReleaseEncoders();
+            RestVideo();
             // the session is over: the settings go back to the global ones and the shortcuts to the
             // global set, until the next game's profile is resolved
             ProfileService.EndSession();

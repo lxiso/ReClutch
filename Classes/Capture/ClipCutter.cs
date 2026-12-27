@@ -38,7 +38,7 @@ namespace RePlays.Capture {
             process.Start();
             if (LowPriority) {
                 // it can be over by now, or the system can refuse it: it then runs as any other
-                try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+                BackgroundTool.Yield(process);
             }
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
