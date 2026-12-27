@@ -4,7 +4,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $cfg = Join-Path (Split-Path $App) 'cfg'; New-Item -ItemType Directory -Force $cfg | Out-Null
 '{"generalSettings":{"startMinimized":true},"captureSettings":{"recordingMode":"automatic","useDisplayCapture":true,"useReplayBuffer":false}}' | Set-Content "$cfg/userSettings.json"
 $log = "$cfg/logs.txt"; Remove-Item $log -EA SilentlyContinue
-function Until([string]$text, [int]$count, [int]$sec) { $w=[Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $sec) { if ((Select-String -Path $log -SimpleMatch $text -EA SilentlyContinue | Measure).Count -ge $count) { return [math]::Round($w.Elapsed.TotalSeconds,1) }; Start-Sleep -Milliseconds 100 }; return "NEVER ($sec s)" }
+function Until([string]$text, [int]$count, [int]$sec) { $w=[Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt $sec) { if ((Test-Path $log) -and (Select-String -Path $log -SimpleMatch $text | Measure).Count -ge $count) { return [math]::Round($w.Elapsed.TotalSeconds,1) }; Start-Sleep -Milliseconds 100 }; return "NEVER ($sec s)" }
 $p = Start-Process "$App/RePlays.exe" -WorkingDirectory $App -PassThru
 "libobs ready after $(Until 'Successfully started LibObs' 1 60) s"; Start-Sleep 5
 foreach ($n in 1..2) {
