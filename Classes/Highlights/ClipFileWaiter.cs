@@ -11,7 +11,7 @@ namespace RePlays.Highlights {
     public static class ClipFileWaiter {
         public const int TimeoutMs = 20000;
         public const int PollMs = 250;
-        // how long a file that does not play has to stay the same before that is taken as an answer: whoever asked deletes it
+        // how long a file that does not play has to stay the same before that is taken as an answer
         public const int UnreadableMs = 3000;
 
         // the size must be the same, and above zero, in two reads PollMs apart

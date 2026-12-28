@@ -629,11 +629,23 @@ namespace RePlays.Tests {
             Assert.Contains("disk is on fire", notice.Message);
         }
 
-        [Theory]
-        [InlineData(0, 30)]
-        [InlineData(1000, 0)]
-        public async Task AFinishedFileThatIsUnusableIsDeletedAndNeverPublished(long size, double duration) {
-            var host = new FakeHost { InspectResult = new ClipFileInfo(true, size, duration) };
+        // a slow disk can stop for longer than the wait: what does not play now may be whole in a moment
+        [Fact]
+        public async Task AFileThatDoesNotPlayIsLeftInPlaceAndNeverPublished() {
+            var host = new FakeHost { InspectResult = new ClipFileInfo(true, 1000, 0) };
+            var c = new HighlightCoordinator(host);
+            Kill(c, host, 600, 1);
+
+            await At(c, host, 620);
+
+            Assert.Empty(host.Published);
+            Assert.Empty(host.Deleted);
+            Assert.Contains("left in place", Assert.Single(host.Notices).Message);
+        }
+
+        [Fact]
+        public async Task AnEmptyFileIsDeletedAndNeverPublished() {
+            var host = new FakeHost { InspectResult = new ClipFileInfo(true, 0, 30) };
             var c = new HighlightCoordinator(host);
             Kill(c, host, 600, 1);
 
@@ -1014,7 +1026,7 @@ namespace RePlays.Tests {
             Assert.Equal(new ClipFileInfo(true, 5000, 30, true), info);
         }
 
-        // the callers delete a settled file that does not play, so a pause of the writer is not enough to call it settled
+        // a pause of the writer is not enough to call the file settled
         [Fact]
         public async Task AFileThatDoesNotPlayYetIsReadAgainBeforeItIsGivenUp() {
             var d = new Disk { State = new FileSnapshot(true, 100), Duration = 0 };
