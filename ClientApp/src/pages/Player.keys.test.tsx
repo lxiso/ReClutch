@@ -193,6 +193,18 @@ describe('a video that does not play', () => {
     open([{ ...saved, id: 'b', fileName: 'other.mp4' }]);
     expect(screen.getByText('playerGoneTitle')).toBeInTheDocument();
   });
+
+  it('does not open another video with the same name, or one like it, in place of the one that was asked for', () => {
+    const video = open([
+      { ...saved, id: 'b', game: 'Other', folder: 'http://srv/other' },
+      { ...saved, id: 'c', fileName: 'xx.mp4' },
+    ]);
+    expect(screen.getByText('playerGoneTitle')).toBeInTheDocument();
+    expect(video.getAttribute('src')).not.toContain('http://srv');
+    expect(screen.queryByRole('button', { name: 'libraryFavorite' })).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'c' });
+    expect(localStorage.getItem('videoMetadata')).toBeNull();
+  });
 });
 
 describe('full screen', () => {
