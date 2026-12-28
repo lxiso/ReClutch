@@ -2,9 +2,9 @@
 
 Temporário, só deste ramo. Junta os PRs 18 a 38. Não é para os amigos e não está em Releases.
 
-- Código compilado: `5bc56fbe698bee28ad90295077f78aaf0846656f`
-- Arquivos: https://github.com/lxiso/ReClutch/actions/runs/52203251838 (artifact `ReClutch-teste`, 107 MB, pede login no GitHub). Com o `gh`: `gh run download 52203251838 -R lxiso/ReClutch -n ReClutch-teste -D <pasta>\app`
-- Testes: 2.296 no Windows, 774 da interface e a suíte no Linux passaram.
+- Código compilado: `ba01b8cd81d55c378c9bfe7fddd446b68d8f3489`
+- Arquivos: https://github.com/lxiso/ReClutch/actions/runs/52205508440 (artifact `ReClutch-teste`, 107 MB, pede login no GitHub). Com o `gh`: `gh run download 52205508440 -R lxiso/ReClutch -n ReClutch-teste -D <pasta>\app`
+- Testes: 2.298 no Windows, 774 da interface e a suíte no Linux passaram.
 
 ## Antes de abrir
 
