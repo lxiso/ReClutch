@@ -17,6 +17,11 @@ namespace RePlays.Library {
                 return 0;
             }
             if (!Directory.Exists(own)) return 0;
+            // a link or a junction in its place: what it leads to was not made by the application
+            if (File.GetAttributes(own).HasFlag(FileAttributes.ReparsePoint)) {
+                log("The temporary folder is a link to another one, nothing is deleted");
+                return 0;
+            }
 
             int deleted = 0;
             // a link inside the folder is not followed: what it leads to is not temporary

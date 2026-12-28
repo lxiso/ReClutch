@@ -65,6 +65,19 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void The_folder_itself_being_a_link_keeps_what_it_leads_to() {
+            string mine = Video("elsewhere", "holiday.mp4");
+            try {
+                Directory.CreateSymbolicLink(At("own"), At("elsewhere"));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                return; // Windows without the permission to make links
+            }
+            Assert.Equal(0, Clean(At("own"), At("library")));
+            Assert.True(File.Exists(mine));
+        }
+
+        [Fact]
         public void A_folder_that_does_not_exist_is_nothing_to_clean() => Assert.Equal(0, Clean(At("own"), At("library")));
     }
 }
