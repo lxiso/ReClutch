@@ -1546,14 +1546,8 @@ namespace RePlays.Recorders {
         }
 
         public bool IsUsingReplayBuffer() {
-            var refOutput = obs_output_get_ref(output);
-            if (refOutput == IntPtr.Zero) {
-                Logger.WriteLine("Failed to get output reference");
-                return false;
-            }
-
-            var id = obs_output_get_id(refOutput);
-            return id == "replay_buffer";
+            // asked without taking a reference: one that is not given back keeps the output of every recording in memory
+            return output != IntPtr.Zero && obs_output_get_id(output) == "replay_buffer";
         }
     }
 }
