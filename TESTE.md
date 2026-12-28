@@ -1,10 +1,10 @@
 # Versão de teste: o que conferir no PC
 
-Temporário, só deste ramo. Junta os PRs 18 a 35 e o 37. Não é para os amigos e não está em Releases.
+Temporário, só deste ramo. Junta os PRs 18 a 38. Não é para os amigos e não está em Releases.
 
-- Código compilado: `0d31c02a06902a5ebecbbdab13e65183b946db81`
-- Arquivos: https://github.com/lxiso/ReClutch/actions/runs/52202138149 (artifact `ReClutch-teste`, 107 MB, pede login no GitHub). Com o `gh`: `gh run download 52202138149 -R lxiso/ReClutch -n ReClutch-teste -D <pasta>\app`
-- Testes: 2.295 no Windows, 760 da interface e a suíte no Linux passaram.
+- Código compilado: `5bc56fbe698bee28ad90295077f78aaf0846656f`
+- Arquivos: https://github.com/lxiso/ReClutch/actions/runs/52203251838 (artifact `ReClutch-teste`, 107 MB, pede login no GitHub). Com o `gh`: `gh run download 52203251838 -R lxiso/ReClutch -n ReClutch-teste -D <pasta>\app`
+- Testes: 2.296 no Windows, 774 da interface e a suíte no Linux passaram.
 
 ## Antes de abrir
 
@@ -38,6 +38,9 @@ Temporário, só deste ramo. Junta os PRs 18 a 35 e o 37. Não é para os amigos
 - **22 e 31:** prévia do editor, dividir com `S`, setas, imagem na lista de projetos, exportar uma montagem com música.
 - **23:** Espaço depois de clicar em "Marcar" pausa e não marca de novo; `M`, `C`, setas, `?`.
 - **25:** abrir "Excluir projeto" e cancelar; outra janela confirmada depois não exclui nada. Use só um projeto de teste.
+- **36:** digite em um campo das Configurações enquanto uma gravação começa ou termina: o cursor continua no campo.
+- **37:** nas ferramentas de desenvolvedor, se abrirem, o console mostra só os nomes das mensagens.
+- **38:** no editor, a duração da montagem é a mesma do arquivo exportado; dois ajustes seguidos do volume são desfeitos um de cada vez; segurar Delete apaga um trecho só; um vídeo que não abre mostra o nome dele.
 - **27:** menu "…" pelo teclado e botão direito no player perto da borda.
 - **28:** tamanhos com vírgula, lixeira com jogo e data, tema claro.
 - **35, tela cheia:** `Alt + F` e dois cliques entram e saem, `Esc` sai. A janela cobre a barra de tarefas. Ao sair, volta ao tamanho e à posição, também se estava maximizada. Minimize e feche para a bandeja durante a tela cheia e reabra. Com dois monitores, usa o monitor em que a janela está.
@@ -46,5 +49,5 @@ Temporário, só deste ramo. Junta os PRs 18 a 35 e o 37. Não é para os amigos
 
 - 18, 21, 24, 26, 29, 30, 37 e problemas da junção: "Corrigir falhas escondidas no ReClutch"
 - 32, 33, 34: "Deixar o ReClutch mais leve"
-- 20, 22: "Acelerar as telas do ReClutch"
-- 19, 23, 25, 27, 28, 31, 35: "Melhorar a interface do ReClutch"
+- 20, 22, 38: "Acelerar as telas do ReClutch"
+- 19, 23, 25, 27, 28, 31, 35, 36: "Melhorar a interface do ReClutch"
