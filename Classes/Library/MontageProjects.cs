@@ -303,16 +303,16 @@ namespace RePlays.Library {
             return null;
         }
 
-        // how long the video is: a dissolve shows the end of one excerpt over the beginning of the next. It never takes more than
-        // half of either, so that an excerpt can be trimmed without touching the dissolves around it
+        // how long the video is, in the frames it is exported with: a dissolve shows the end of one excerpt over the beginning of
+        // the next. It never takes more than half of either, so that an excerpt can be trimmed without touching the dissolves around it
         public static double TotalSec(IReadOnlyList<MontageClip> clips) {
-            double total = 0;
-            for (int i = 0; i < clips.Count; i++) {
-                double length = clips[i].End - clips[i].Start;
-                total += length;
-                if (i + 1 < clips.Count) total -= Math.Min(clips[i].Fade, Math.Min(length, clips[i + 1].End - clips[i + 1].Start) / 2);
+            var frames = clips.Select(c => MontageArgs.Frames(c.End - c.Start)).ToList();
+            long total = 0;
+            for (int i = 0; i < frames.Count; i++) {
+                total += frames[i];
+                if (i + 1 < frames.Count) total -= MontageArgs.Overlap(clips[i].Fade, frames[i], frames[i + 1]);
             }
-            return total;
+            return (double)total / MontageArgs.Fps;
         }
 
         static string CleanName(string name) {
