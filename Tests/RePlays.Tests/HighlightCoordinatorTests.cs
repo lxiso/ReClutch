@@ -1000,6 +1000,29 @@ namespace RePlays.Tests {
             Assert.False(info.Exists);
         }
 
+        // the writer stopped for a moment, and went on while the file was being read
+        [Fact]
+        public async Task AFileThatGrowsWhileItIsProbedIsWaitedForAgain() {
+            var d = new Disk { State = new FileSnapshot(true, 100), Duration = 0 };
+            int probes = 0;
+            d.OnProbe = () => {
+                if (++probes == 1) d.State = new FileSnapshot(true, 5000);
+                else d.Duration = 30;
+            };
+            var info = await d.Run();
+            Assert.Equal(2, probes);
+            Assert.Equal(new ClipFileInfo(true, 5000, 30, true), info);
+        }
+
+        // the callers delete a settled file that does not play, so a pause of the writer is not enough to call it settled
+        [Fact]
+        public async Task AFileThatDoesNotPlayYetIsReadAgainBeforeItIsGivenUp() {
+            var d = new Disk { State = new FileSnapshot(true, 100), Duration = 0 };
+            d.Changes.Add((1500, new FileSnapshot(true, 9000)));
+            d.OnProbe = () => { if (d.State.Size == 9000) d.Duration = 30; };
+            Assert.Equal(new ClipFileInfo(true, 9000, 30, true), await d.Run());
+        }
+
         [Fact]
         public async Task AStableFileWithoutADurationIsReturnedForTheCallerToJudge() {
             var d = new Disk { State = new FileSnapshot(true, 100), Duration = 0 };
