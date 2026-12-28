@@ -53,6 +53,7 @@ export const KeybindSelector: React.FC<Props> = ({
         )}
         <button
           type='button'
+          data-key-capture
           title={t('componentKeybindSelectorItem02')}
           className={`field w-56 truncate text-center hover:bg-pressed focus:border-accent focus:text-accent-text ${
             keybind?.disabled || keys.length === 0 ? 'text-muted' : ''
