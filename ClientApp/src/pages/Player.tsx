@@ -125,9 +125,9 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const { t, i18n } = useTranslation();
 
   let { game, video, videoType } = useParams<PlayerParams>();
-  // the video that was clicked: by its id when the card gave one (two files with one name in two folders are two videos), else by name
+  // the video that was clicked: only the one with the id when the card gave one (another file with a name like it is another video), else by name
   const wantedId = new URLSearchParams(useLocation().search).get('id');
-  const current = (wantedId ? videos.find((v) => v.id === wantedId) : undefined) ?? videos.find((v) => v.fileName.includes(video));
+  const current = videos.find((v) => (wantedId ? v.id === wantedId : v.fileName.includes(video)));
   let folder = current?.folder;
   let fps = current?.metadata?.fps;
   // a reference stays where the user keeps it: exports only read it and its draft stays in the browser
@@ -214,7 +214,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const durationNow = () => videoElement.current?.duration || duration || current?.metadata?.duration || 0;
 
   // before the draft is read the timeline is not the video's: what is done now would be lost to it
-  const editing = () => !hasId || (editable.current && shown.current === draft.generation);
+  // a video that was asked for by its id and is not there has nothing to edit, and no cuts to keep by its name
+  const editing = () => (!hasId && !wantedId) || (editable.current && shown.current === draft.generation);
 
   function persist(next: Cut[]) {
     const total = durationNow();
@@ -1081,7 +1082,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 onClick={showFile}
               />
             )}
-            {videoType === 'Clips' && !external && (
+            {videoType === 'Clips' && !external && !gone && (
               <IconButton icon='upload' className='text-muted' label={t('playerItem10')} onClick={() => handleUpload()} />
             )}
           </header>
