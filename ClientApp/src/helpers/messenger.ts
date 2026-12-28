@@ -50,7 +50,8 @@ export function postMessage(message: string, data?: any) {
   if (window.external.sendMessage !== undefined) {
     window.external.sendMessage(JSON.stringify({ message, data: JSON.stringify(data), userAgent }));
   }
-  console.log({ message, data, userAgent });
+  // the name alone: the settings carry the passwords and the keys of the uploads
+  console.log(message);
 }
 
 export function addEventListener(message: string, handler: EventListenerOrEventListenerObject) {
