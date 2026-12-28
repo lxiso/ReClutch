@@ -1,10 +1,10 @@
 # Versão de teste: o que conferir no PC
 
-Temporário, só deste ramo. Junta os PRs 18 a 35. Não é para os amigos e não está em Releases.
+Temporário, só deste ramo. Junta os PRs 18 a 35 e o 37. Não é para os amigos e não está em Releases.
 
-- Código compilado: `005966f9cd66c3aafc33dbad6d67dcab21b124da`
-- Arquivos: https://github.com/lxiso/ReClutch/actions/runs/52035560353 (artifact `ReClutch-teste`, 107 MB, pede login no GitHub). Com o `gh`: `gh run download 52035560353 -R lxiso/ReClutch -n ReClutch-teste -D <pasta>\app`
-- Testes: 2.287 no Windows, 758 da interface e a suíte no Linux passaram.
+- Código compilado: `0d31c02a06902a5ebecbbdab13e65183b946db81`
+- Arquivos: https://github.com/lxiso/ReClutch/actions/runs/52202138149 (artifact `ReClutch-teste`, 107 MB, pede login no GitHub). Com o `gh`: `gh run download 52202138149 -R lxiso/ReClutch -n ReClutch-teste -D <pasta>\app`
+- Testes: 2.295 no Windows, 760 da interface e a suíte no Linux passaram.
 
 ## Antes de abrir
 
@@ -44,7 +44,7 @@ Temporário, só deste ramo. Junta os PRs 18 a 35. Não é para os amigos e não
 
 ## Quem corrige
 
-- 18, 21, 24, 26, 29, 30 e problemas da junção: "Corrigir falhas escondidas no ReClutch"
+- 18, 21, 24, 26, 29, 30, 37 e problemas da junção: "Corrigir falhas escondidas no ReClutch"
 - 32, 33, 34: "Deixar o ReClutch mais leve"
 - 20, 22: "Acelerar as telas do ReClutch"
 - 19, 23, 25, 27, 28, 31, 35: "Melhorar a interface do ReClutch"
