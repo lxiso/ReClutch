@@ -56,6 +56,39 @@ namespace RePlays.Tests {
             Assert.True(File.Exists(Path.Combine(Staging, "a-stg.mp4")));
         }
 
+        [Theory]
+        [InlineData("notes.txt")]
+        [InlineData("holiday.mp4")]
+        [InlineData("notes-stg.txt")]
+        public void What_the_application_did_not_save_there_is_left_alone(string name) {
+            string old = File_(name, daysOld: 30);
+            Assert.Empty(Recover(0));
+            Assert.Empty(Recover(30));
+            File.WriteAllText(old, "");
+            Assert.Empty(Recover(0));
+            Assert.True(File.Exists(old));
+        }
+
+        // libobs does this when the name is taken
+        [Fact]
+        public void The_second_replay_of_the_same_second_is_recovered_too() {
+            File_("2026-12-15 20-11-03-stg (2).mp4");
+            Assert.Equal(["2026-12-15 20-11-03 (2)-ses.mp4"], Recover(30));
+        }
+
+        [Fact]
+        public void A_link_in_the_place_of_the_folder_is_not_followed() {
+            File_("a-stg.mp4");
+            string link = Path.Combine(root, "link");
+            try {
+                Directory.CreateSymbolicLink(link, Staging);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                return; // Windows without the permission to make links
+            }
+            Assert.Empty(StagedReplays.Find(link));
+        }
+
         [Fact]
         public void No_folder_is_nothing_to_recover() => Assert.Empty(StagedReplays.Find(Path.Combine(root, "none")));
     }

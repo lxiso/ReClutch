@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace RePlays.Library {
     // the replays that were saved to be cut and never were, because the application or the computer went down in between. What
@@ -10,10 +11,15 @@ namespace RePlays.Library {
         // one that does not play is kept for a while, in case it is what reads it that fails
         static readonly TimeSpan KeepBroken = TimeSpan.FromDays(7);
 
+        // the name the recorder gives them, with the number libobs adds when it is taken. Nothing else in the folder is ours
+        static readonly Regex Name = new(@"^(.+)-stg( \(\d+\))?$", RegexOptions.CultureInvariant);
+
+        static bool IsReplay(string file) => MediaKinds.IsVideoFile(file) && Name.IsMatch(Path.GetFileNameWithoutExtension(file));
+
         // read before anything records, so that a replay of now is never among them
         public static IReadOnlyList<string> Find(string staging) =>
-            Directory.Exists(staging)
-                ? new DirectoryInfo(staging).GetFiles().Where(f => !f.Attributes.HasFlag(FileAttributes.ReparsePoint)).Select(f => f.FullName).ToList()
+            Directory.Exists(staging) && !File.GetAttributes(staging).HasFlag(FileAttributes.ReparsePoint)
+                ? new DirectoryInfo(staging).GetFiles().Where(f => IsReplay(f.Name) && !f.Attributes.HasFlag(FileAttributes.ReparsePoint)).Select(f => f.FullName).ToList()
                 : [];
 
         // durationOf: seconds, zero when the file does not play. Returns where the recovered ones are now
@@ -42,8 +48,7 @@ namespace RePlays.Library {
 
         // 2026-12-15 20-11-03-stg.mp4 -> 2026-12-15 20-11-03-ses.mp4, never over a file that is there
         static string FreeName(string folder, string file) {
-            string name = Path.GetFileNameWithoutExtension(file), extension = Path.GetExtension(file);
-            if (name.EndsWith("-stg", StringComparison.Ordinal)) name = name[..^4];
+            string name = Name.Replace(Path.GetFileNameWithoutExtension(file), "$1$2"), extension = Path.GetExtension(file);
             string target = Path.Combine(folder, name + "-ses" + extension);
             for (int n = 2; File.Exists(target); n++) target = Path.Combine(folder, $"{name}_{n}-ses{extension}");
             return target;
