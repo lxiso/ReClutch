@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_CLIP_SEC, MontageClip, addClips, applyEdit, clock, duplicateClip, locate, makeClip, moveClip, newHistory, overlapOf, plain, previewIsPartial, previewVolume, redo, removeClip, setClip, setShape, titleIsOver, splitClip, startOf, totalOf, trimClip, undo } from './montage';
+import lengths from '../../../Tests/montage-lengths.json';
+import { MIN_CLIP_SEC, MontageClip, addClips, applyEdit, clock, closeEdit, duplicateClip, locate, makeClip, moveClip, newHistory, overlapOf, plain, previewIsPartial, previewVolume, redo, removeClip, setClip, setShape, titleIsOver, splitClip, startOf, startsOf, totalOf, trimClip, undo } from './montage';
 
 const clip = (key: string, start: number, end: number, mediaId = key): MontageClip => ({ key, mediaId, start, end, tracks: null, fade: 0, crop: null });
 const abc = [clip('a', 0, 4), clip('b', 10, 12), clip('c', 1, 2)];
@@ -14,6 +15,16 @@ describe('the excerpts of a montage', () => {
     expect(locate(abc, 5.5)).toEqual({ index: 1, at: 11.5 });
     expect(locate(abc, 99)).toEqual({ index: 2, at: 2 });
     expect(locate([], 1)).toBeNull();
+  });
+
+  // the export is held to the same file (MontageExportTests)
+  it.each(lengths)('lasts as long as the exported file: $name', ({ repeat, clips, frames }) => {
+    const all = Array.from({ length: repeat }, () => clips).flat().map(([start, end, fade], i) => ({ ...clip(`${i}`, start, end), fade }));
+    expect(totalOf(all)).toBe(frames / 60);
+    expect(startsOf(all)).toEqual(all.map((_, i) => startOf(all, i)));
+    // a moment that is rounded up is still inside the excerpt
+    const end = locate(all, totalOf(all) - 0.0001)!;
+    expect(end.at).toBeLessThanOrEqual(all[end.index].end);
   });
 
   it('a dissolve overlaps two excerpts, by no more than half of either', () => {
@@ -95,6 +106,12 @@ describe('the excerpts of a montage', () => {
     expect(redo(redo(undo(undo(h)))).present).toEqual(h.present);
     expect(applyEdit(undo(h), { height: 720 }).future).toEqual([]);
     expect(applyEdit(h, { name: 'm' })).toBe(h);
+    // the same control, let go in between
+    let two = newHistory(h.present);
+    two = closeEdit(applyEdit(two, { height: 720 }, 'x'));
+    two = applyEdit(two, { height: 1440 }, 'x');
+    expect(undo(two).present.height).toBe(720);
+    expect(closeEdit(closeEdit(two))).toEqual(closeEdit(two));
   });
 
   it('writes the time', () => {

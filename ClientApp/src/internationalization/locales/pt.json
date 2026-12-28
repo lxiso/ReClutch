@@ -304,6 +304,7 @@
     "editorMusic": "Música",
     "editorMusicAdd": "Adicionar música",
     "editorMusicRemove": "Remover música",
+    "editorPlayFailed": "A prévia parou porque não foi possível reproduzir {{file}}.",
     "editorMusicMissing": "O arquivo da música não está mais no lugar. Escolha de novo ou remova a música para exportar.",
     "editorSoundPartial": "A prévia toca o som original. Os volumes escolhidos aqui são ouvidos no vídeo exportado.",
     "editorError_invalid_music": "Este arquivo não pode ser usado como música.",

@@ -82,6 +82,22 @@ namespace RePlays.Tests {
             Assert.Equal(MontageReasons.Unreadable, MontagePlanner.Plan([new("b", 0, 1)], probes).Reason);
         }
 
+        sealed record Lengths(string name, int repeat, double[][] clips, int frames);
+
+        // the editor is held to the same file (ClientApp/src/helpers/montage.test.ts)
+        [Fact]
+        public void The_file_and_the_list_of_projects_last_as_long_as_the_editor_says() {
+            string root = AppContext.BaseDirectory;
+            while (!File.Exists(Path.Combine(root, "RePlays.csproj"))) root = Path.GetDirectoryName(root);
+            var probes = new Dictionary<string, MediaProbe> { ["a"] = Probes.Media(60) };
+            foreach (var (name, repeat, one, frames) in JsonSerializer.Deserialize<Lengths[]>(File.ReadAllText(Path.Combine(root, "Tests/montage-lengths.json")))) {
+                var clips = Enumerable.Repeat(one, repeat).SelectMany(c => c).ToList();
+                var plan = MontagePlanner.Plan(clips.Select(c => new MontageSource("a", c[0], c[1], Fade: c[2])).ToList(), probes);
+                Assert.Equal((name, frames), (name, plan.Pieces.Sum(p => p.Frames)));
+                Assert.Equal((name, frames / 60.0), (name, MontageProjectStore.TotalSec(clips.Select(c => new MontageClip("a", c[0], c[1], null, c[2])).ToList())));
+            }
+        }
+
         [Theory]
         [InlineData("libx265", "CPU", "libx264")]
         [InlineData("hevc_amf", "GPU", "libx264")]
