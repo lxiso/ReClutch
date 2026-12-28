@@ -86,6 +86,7 @@ namespace RePlays.Identity {
             ["Clip not saved: {0}"] = "Clipe não salvo: {0}",
             ["Clip not saved, the file never appeared"] = "Clipe não salvo, o arquivo não apareceu",
             ["Clip not saved, the file was still being written"] = "Clipe não salvo, o arquivo ainda estava sendo gravado",
+            ["Clip not verified, the file does not play yet and was left in place"] = "Clipe não verificado, o arquivo ainda não abre e foi deixado no lugar",
             ["Clip not saved, the file could not be verified"] = "Clipe não salvo, não foi possível verificar o arquivo",
             ["Clip not verified, the file was still being written and was left in place"] = "Clipe não verificado, o arquivo ainda estava sendo gravado e foi mantido no lugar",
             ["Bookmark clip discarded, its moment is not in the saved replay"] = "Clipe do marcador descartado, o momento não está no replay salvo",
