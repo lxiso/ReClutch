@@ -517,7 +517,8 @@ namespace RePlays.Recorders {
                 // SETUP NEW VIDEO SOURCE
                 // - Create a source for the game_capture in channel 0
                 IntPtr videoSourceSettings = obs_data_create();
-                obs_data_set_string(videoSourceSettings, "capture_mode", WindowService.IsFullscreen(windowHandle) ? "any_fullscreen" : "window");
+                string captureMode = GameCaptureMode.For(WindowService.IsFullscreen(windowHandle), WindowService.IsInFront(windowHandle, pid));
+                obs_data_set_string(videoSourceSettings, "capture_mode", captureMode);
                 obs_data_set_string(videoSourceSettings, "capture_window", recordWindow);
                 obs_data_set_string(videoSourceSettings, "window", recordWindow);
                 obs_data_set_string(videoSourceSettings, "rgb10a2_space", "srgb");
@@ -537,6 +538,8 @@ namespace RePlays.Recorders {
 #endif
                 videoSources.TryAdd("gameplay", obs_source_create(videoSourceId, "gameplay", videoSourceSettings, IntPtr.Zero));
                 obs_data_release(videoSourceSettings);
+
+                if (videoSourceId == "game_capture") _ = FollowCaptureMode(videoSources["gameplay"], captureMode, windowHandle, pid);
 
                 // SETUP VIDEO ENCODER
                 videoEncoders.TryAdd(encoder, GetVideoEncoder(encoder, rateControl, fileFormat));
@@ -836,6 +839,34 @@ namespace RePlays.Recorders {
             }
         }
 
+        // the source being followed: a new one can be given the address of one that is gone
+        object followed;
+
+        // the user can leave the game, or come back to it, before it has a picture or after the picture was lost
+        private async Task FollowCaptureMode(IntPtr game, string opened, IntPtr window, int pid) {
+            var me = followed = new object();
+            var mode = new GameCaptureMode(opened);
+            try {
+                while (true) {
+                    await Task.Delay(1000);
+                    lock (videoSourcesLock) {
+                        if (followed != me || !videoSources.TryGetValue("gameplay", out IntPtr current) || current != game) return;
+                        bool hooked = signalGCHookSuccess;
+                        string next = mode.Look(hooked, !hooked && WindowService.IsFullscreen(window, log: false), !hooked && WindowService.IsInFront(window, pid));
+                        if (next == null) continue;
+                        Logger.WriteLine($"The game has no picture yet, looking for it with the mode \"{next}\"");
+                        IntPtr settings = obs_data_create();
+                        obs_data_set_string(settings, "capture_mode", next);
+                        obs_source_update(game, settings);
+                        obs_data_release(settings);
+                    }
+                }
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Could not change how the game is looked for: " + e);
+            }
+        }
+
         private void StopWaitingForGame() {
             if (waitingGameSource == IntPtr.Zero) return;
             obs_source_dec_showing(waitingGameSource);
@@ -1074,7 +1105,7 @@ namespace RePlays.Recorders {
             var old = sceneItems.ToArray();
             obs_sceneitem_set_visible(item, true);
             foreach (var o in old) obs_sceneitem_set_visible(o.Value, false);
-            videoSources[key] = source;
+            lock (videoSourcesLock) videoSources[key] = source;
             sceneItems[key] = item;
             windowHandle = hwnd;
 
@@ -1083,9 +1114,11 @@ namespace RePlays.Recorders {
             foreach (var o in old) {
                 obs_sceneitem_remove(o.Value);
                 sceneItems.Remove(o.Key);
-                if (videoSources.Remove(o.Key, out var oldSource)) {
-                    obs_source_remove(oldSource);
-                    obs_source_release(oldSource);
+                lock (videoSourcesLock) {
+                    if (videoSources.Remove(o.Key, out var oldSource)) {
+                        obs_source_remove(oldSource);
+                        obs_source_release(oldSource);
+                    }
                 }
             }
             return true;
