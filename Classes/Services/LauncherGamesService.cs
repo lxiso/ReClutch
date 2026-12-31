@@ -59,15 +59,35 @@ namespace RePlays.Services {
         }
 
         static void ReadEpic(List<InstalledGame> found) {
-            string data = null;
-            using (var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
-            using (var key = machine.OpenSubKey(@"SOFTWARE\Epic Games\EpicGamesLauncher")) data = key?.GetValue("AppDataPath") as string;
-            if (string.IsNullOrWhiteSpace(data)) data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data");
-            string manifests = Path.Combine(data, "Manifests");
-            if (!Directory.Exists(manifests)) return;
-            foreach (string file in Directory.EnumerateFiles(manifests, "*.item")) {
-                Try($"Epic ({Path.GetFileName(file)})", () => Add(found, InstalledGames.FromEpicManifest(File.ReadAllText(file))));
+            // the launcher that is installed for the whole computer and the newer one, for one user, may both be there
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "com.epicgames.eglv2")
+            };
+            foreach (var (hive, view) in new[] { (RegistryHive.LocalMachine, RegistryView.Registry32), (RegistryHive.CurrentUser, RegistryView.Default) }) {
+                using var root = RegistryKey.OpenBaseKey(hive, view);
+                using var key = root.OpenSubKey(@"SOFTWARE\Epic Games\EpicGamesLauncher");
+                if (key?.GetValue("AppDataPath") is string data && !string.IsNullOrWhiteSpace(data)) folders.Add(data.Trim().TrimEnd('\\', '/'));
             }
+            foreach (string folder in folders) {
+                string manifests = Path.Combine(folder, "Manifests");
+                if (Directory.Exists(manifests)) {
+                    foreach (string file in Directory.EnumerateFiles(manifests, "*.item")) {
+                        Try($"Epic ({Path.GetFileName(file)})", () => Add(found, InstalledGames.FromEpicManifest(ReadShared(file))));
+                    }
+                }
+                string installations = Path.Combine(folder, "installations.jsonl");
+                if (File.Exists(installations)) {
+                    Try("Epic (installations.jsonl)", () => found.AddRange(InstalledGames.FromEpicInstallations(ReadShared(installations)).FindAll(g => Directory.Exists(g.Folder))));
+                }
+            }
+        }
+
+        // the launcher may have the file open to write
+        static string ReadShared(string file) {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
         }
 
         static void ReadGog(List<InstalledGame> found) {

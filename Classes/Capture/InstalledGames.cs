@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -82,6 +83,36 @@ namespace RePlays.Capture {
                 return null;
             }
         }
+
+        // the newer Epic launcher, which installs for one user, has no manifests: it adds a line to installations.jsonl at every step
+        // of an installation, and the last one of each is what holds. A line that is not complete still counts, because what asks
+        // is a program that is already running from that folder. No line has the title of the game
+        public static List<InstalledGame> FromEpicInstallations(string lines) {
+            var last = new Dictionary<string, InstalledGame>();
+            foreach (string line in (lines ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+                try {
+                    using var document = JsonDocument.Parse(line);
+                    var item = document.RootElement;
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    string Text(string name) => item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : "";
+                    // the first line is about the file
+                    string id = Text("installationId");
+                    if (id.Length == 0) continue;
+                    // the Unreal Engine, and what is installed into something else
+                    bool isGame = !Text("namespace").Equals("ue", StringComparison.OrdinalIgnoreCase) && Text("parentInstallationId").Length == 0;
+                    var game = isGame ? Create(null, Text("dir")) : null;
+                    last[id] = game == null ? null : game with { Title = SpacedName(game.Title) };
+                }
+                catch (JsonException) {
+                    // the launcher may be writing the last line
+                }
+            }
+            return last.Values.Where(g => g != null).ToList();
+        }
+
+        // AlanWake2 is Alan Wake 2. A name that has spaces already is left as it is
+        static string SpacedName(string name) =>
+            name.Contains(' ') ? name : Regex.Replace(name, "(?<=[a-z])(?=[A-Z0-9])", " ");
 
         // Battle.net, Riot, Rockstar and Amazon leave the folder of a game in the list of installed programs, and the command that
         // removes it goes through the store: that is what tells a game from any other program
