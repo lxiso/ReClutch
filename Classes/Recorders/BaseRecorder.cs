@@ -8,6 +8,8 @@ namespace RePlays.Recorders {
         public virtual bool Ready => true;
         public abstract Task<bool> StartRecording();
         public abstract Task<bool> StopRecording();
+        // whether the window of the game has another size than the one the open recording was made with
+        public virtual Task<bool> SizeChangedAsync() => Task.FromResult(false);
         public abstract void LostFocus();
         public abstract void GainedFocus();
         public abstract bool? TrySaveReplayBufferAndBookmarks();
