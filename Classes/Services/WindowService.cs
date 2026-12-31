@@ -9,9 +9,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 #if WINDOWS
 using System.Windows.Forms;
-using System.Management;
+using Microsoft.Win32.SafeHandles;
+using RePlays.Capture;
 using System.Runtime.ConstrainedExecution;
 using System.Security;
+using System.Threading;
 #else
 using System.Threading;
 #endif
@@ -19,9 +21,6 @@ using System.Threading;
 namespace RePlays.Services {
     public static class WindowService {
 #if WINDOWS
-        static readonly ManagementEventWatcher pCreationWatcher = new(new EventQuery("SELECT * FROM __InstanceCreationEvent WITHIN 1 WHERE TargetInstance isa \"Win32_Process\""));
-        static readonly ManagementEventWatcher pDeletionWatcher = new(new EventQuery("SELECT * FROM __InstanceDeletionEvent WITHIN 1 WHERE TargetInstance isa \"Win32_Process\""));
-
         static MessageWindow messageWindow;
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
         private delegate void WinEventProc(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
@@ -575,6 +574,38 @@ namespace RePlays.Services {
             return false;
         }
 
+#if WINDOWS
+        const uint SYNCHRONIZE = 0x00100000;
+
+        sealed class ProcessEnd : WaitHandle {
+            public ProcessEnd(IntPtr process) => SafeWaitHandle = new SafeWaitHandle(process, ownsHandle: true);
+        }
+
+        // the game that is recorded, until it closes. Asking WMI for every process that ends made Windows list all of them each
+        // second for as long as the app was open
+        static readonly ExitWatch processEnds = new(
+            pid => {
+                IntPtr handle = OpenProcess(SYNCHRONIZE, false, pid);
+                return handle == IntPtr.Zero ? null : new ProcessEnd(handle);
+            },
+            ProcessLiveness.IsRunning,
+            pid => {
+                try {
+                    DetectionService.WindowDeletion(0, pid);
+                }
+                catch (Exception e) {
+                    Logger.WriteLine($"Could not handle the end of the process [{pid}]: {e}");
+                }
+            });
+#endif
+
+        // DetectionService.WindowDeletion is called when it ends. Only Windows needs it: on Linux the list of windows is followed
+        public static void WatchProcessEnd(int processId) {
+#if WINDOWS
+            processEnds.Watch(processId);
+#endif
+        }
+
         public static void Start() {
             Logger.WriteLine("WindowService starting...");
 #if WINDOWS
@@ -588,23 +619,6 @@ namespace RePlays.Services {
                     }
                 }
             }
-
-            // watch process creation/deletion events
-            //pCreationWatcher.EventArrived += ...;
-            //pCreationWatcher.Start();
-            pDeletionWatcher.EventArrived += (object sender, EventArrivedEventArgs e) => {
-                try {
-                    if (e.NewEvent.GetPropertyValue("TargetInstance") is ManagementBaseObject instanceDescription) {
-                        int processId = int.Parse(instanceDescription.GetPropertyValue("Handle").ToString());
-                        //var executablePath = instanceDescription.GetPropertyValue("ExecutablePath");
-                        //var cmdLineArgs = instanceDescription.GetPropertyValue("CommandLine");
-
-                        DetectionService.WindowDeletion(0, processId);
-                    }
-                }
-                catch (ManagementException) { }
-            };
-            pDeletionWatcher.Start();
 
             // watch window creation/deletion events
             messageWindow = new MessageWindow();
@@ -710,10 +724,6 @@ namespace RePlays.Services {
                 messageWindow.Close();
                 messageWindow.Dispose();
             }
-            pCreationWatcher.Stop();
-            pDeletionWatcher.Stop();
-            pCreationWatcher.Dispose();
-            pDeletionWatcher.Dispose();
             UnhookWinEvent(winActiveHook);
             UnhookWinEvent(winResizeHook);
             winActiveDele = null;

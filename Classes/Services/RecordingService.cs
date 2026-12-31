@@ -15,7 +15,7 @@ namespace RePlays.Services {
     public static class RecordingService {
         public static BaseRecorder ActiveRecorder;
 
-        private static Timer recordingTimer = new Timer(100);
+        private static Timer recordingTimer = new Timer(500);
         public static DateTime startTime;
         public static double lastVideoDuration = 0;
         private static Session currentSession = new(0, 0, "Game Unknown");
@@ -99,6 +99,7 @@ namespace RePlays.Services {
             currentSession.Exe = exeFile;
             currentSession.IsIdle = false;
             currentSession.ForceDisplayCapture = false;
+            WindowService.WatchProcessEnd(pid);
             Logger.WriteLine($"Session switched to [{pid}][{gameTitle}]");
         }
 
@@ -203,6 +204,7 @@ namespace RePlays.Services {
             IsPreRecording = false;
             if (!result) return;
 
+            WindowService.WatchProcessEnd(currentSession.Pid);
             // what happened while it started, when there was nothing to stop or to restart yet
             if (!GameIsRunning()) StopRecording();
             else if (lostWhileStarting is long code) OnOutputLost(code);

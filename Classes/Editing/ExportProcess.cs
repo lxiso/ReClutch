@@ -64,6 +64,7 @@ namespace RePlays.Editing {
             using var process = new Process { StartInfo = info };
             try {
                 process.Start();
+                RePlays.Capture.BackgroundTool.Yield(process);
             }
             catch (Exception e) when (e is Win32Exception or InvalidOperationException or FileNotFoundException or UnauthorizedAccessException) {
                 return new ProcessRun(-1, false, false, "", "", e.Message);
