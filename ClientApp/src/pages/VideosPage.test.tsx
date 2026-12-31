@@ -445,7 +445,7 @@ describe('the games at the side', () => {
   });
 
   it('asks for the lists of a game with one click, in the order chosen', () => {
-    render(<VideosPage videoType='Sessions' gameList={['A', 'B']} game='All Games' sortBy='Oldest' videos={[]} size={0} scroll={{ current: 0 }} />);
+    render(<VideosPage videoType='Sessions' gameList={['A', 'B']} game='All Games' sortBy='Oldest' videos={[A]} size={0} scroll={{ current: 0 }} />);
     fireEvent.click(side().getByTitle('A'));
     expect(posted.filter((p) => p.message === 'RetrieveVideos').at(-1)!.data).toMatchObject({ game: 'A', sortBy: 'Oldest' });
     fireEvent.change(screen.getByLabelText('librarySort'), { target: { value: 'Largest' } });

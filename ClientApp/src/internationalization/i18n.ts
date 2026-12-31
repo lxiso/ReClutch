@@ -32,12 +32,15 @@ const resources: Translations = Object.keys(typedTranslations).reduce((acc, key)
   return acc;
 }, {} as Translations);
 
+// until the settings say which one the user chose: the one of the system
+const systemLanguage = (navigator.language ?? '').split('-')[0].toLowerCase();
+
 i18n
   .use(XHR)
   .use(initReactI18next)
   .init({
     debug: false,
-    lng: 'en',
+    lng: languages.some((l) => l.code === systemLanguage) ? systemLanguage : 'en',
     fallbackLng: 'en',
     interpolation: {
       escapeValue: false,

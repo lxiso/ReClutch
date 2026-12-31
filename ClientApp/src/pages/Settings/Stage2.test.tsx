@@ -133,7 +133,7 @@ describe('Keybinds page', () => {
     await open('#/settings/keybinds');
     sendCapabilities();
     expect(screen.getByText('F8')).toBeTruthy();
-    expect(screen.getByText('LeftControl+F9')).toBeTruthy();
+    expect(screen.getByText('Ctrl + F9')).toBeTruthy();
     expect(screen.getByText('F10')).toBeTruthy();
     expect(screen.getByDisplayValue('30 s')).toBeTruthy();
   });

@@ -51,6 +51,25 @@ export function formatChord(keys: string[] | undefined | null): string {
   return normalizeChord(keys).join('+');
 }
 
+// a key as it is written on a keyboard. The recorder does not tell the left one of a pair from the right one
+const KEY_NAMES: Record<string, string> = {
+  Control: 'Ctrl',
+  Meta: 'Win',
+  Escape: 'Esc',
+  Delete: 'Del',
+  Insert: 'Ins',
+  PageUp: 'PgUp',
+  PageDown: 'PgDn',
+  PrintScreen: 'PrtSc',
+};
+
+export function showKeys(keys: string[] | undefined | null): string {
+  const names = (keys ?? []).map(normalizeKey).filter((k) => k.length > 0);
+  return Array.from(new Set(names))
+    .map((key) => KEY_NAMES[key] ?? key.replace(/^D(\d)$/, '$1'))
+    .join(' + ');
+}
+
 export function isModifier(key: string): boolean {
   return MODIFIERS.has(normalizeKey(key));
 }

@@ -29,6 +29,7 @@ vi.mock('./components/Toast', () => ({
 }));
 
 import App from './App';
+import { SLOW_START_MS } from './components/Starting';
 
 const send = (message: string, body: unknown) =>
   act(() => {
@@ -103,5 +104,15 @@ describe('the messages of the application', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true);
     send('UserSettings', settings('Light'));
     expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('says that the application does not answer only when it takes long, and stops when it does', () => {
+    render(<App />);
+    act(() => void vi.advanceTimersByTime(SLOW_START_MS - 100));
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(screen.getByRole('alert')).toHaveTextContent('startSlow');
+    send('UserSettings', settings('Light'));
+    expect(screen.queryByText('startSlow')).toBeNull();
   });
 });

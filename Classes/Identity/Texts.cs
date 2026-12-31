@@ -9,6 +9,20 @@ namespace RePlays.Identity {
         // read at every text: the language can change while the app is open
         public static Func<string> Language { get; set; } = () => "en";
 
+        // the languages of the interface (ClientApp/src/internationalization)
+        public static IReadOnlyList<string> Interface { get; } = new[] { "en", "de", "es", "fr", "it", "pt", "ru" };
+
+        // the language of the interface for a culture of the system ("pt-BR" is "pt"): the first one that it has, or English
+        public static string LanguageOf(params string[] cultures) {
+            foreach (string culture in cultures) {
+                string code = (culture ?? "").Split('-', '_')[0].ToLowerInvariant();
+                foreach (string known in Interface) {
+                    if (known == code) return known;
+                }
+            }
+            return "en";
+        }
+
         public static string T(string english, params object[] args) {
             string text = english;
             if (english != null && byLanguage.TryGetValue(Language() ?? "en", out var texts) && texts.TryGetValue(english, out var translated)) {
