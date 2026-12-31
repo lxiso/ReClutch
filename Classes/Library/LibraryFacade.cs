@@ -370,7 +370,8 @@ namespace RePlays.Library {
             string found = null;
             foreach (var item in store.Items) {
                 if (item.RootId != LibraryIndexer.MainRootId || string.IsNullOrEmpty(item.Rel)) continue;
-                if (string.Equals(item.Rel, wanted, comparison)) return key;
+                // as the library has it: with a slash before it the path would be taken for one outside the folder
+                if (string.Equals(item.Rel, wanted, comparison)) return item.Rel;
                 if (item.State != ItemState.Ok || !string.Equals(item.Game, game, StringComparison.Ordinal)) continue;
                 if (!string.Equals(item.Rel.Substring(item.Rel.LastIndexOf('/') + 1), name, comparison)) continue;
                 // the exact path may still come: two media of one name are seen to the end
