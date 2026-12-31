@@ -188,8 +188,10 @@ function App() {
         });
         break;
       case 'UserSettings':
-        //@ts-ignore
-        document.activeElement.blur();
+        // a shortcut that was just pressed is taken: its button stops waiting for keys. Any other field keeps the focus, as these
+        // settings also arrive by themselves while somebody types
+        if (document.activeElement instanceof HTMLElement && document.activeElement.hasAttribute('data-key-capture'))
+          document.activeElement.blur();
         setUserSettings(data);
         localStorage.setItem('availableRateControls', data.captureSettings.rateControlCache);
         localStorage.setItem(
