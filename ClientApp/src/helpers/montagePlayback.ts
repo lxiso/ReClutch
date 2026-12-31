@@ -45,6 +45,8 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
   const [playing, setPlaying] = useState(false);
   // the excerpt the preview is on. The moment of its video is in the clock
   const [current, setCurrent] = useState<string | null>(null);
+  // the excerpt whose file could not be played, until the preview is played again
+  const [failed, setFailed] = useState<string | null>(null);
   // master: how loud the whole preview is, which changes nothing in the project. dissolving: the next excerpt already plays, over this one
   const live = useRef({ clips, addressOf, slot, cursor: null as { key: string; at: number } | null, playing, master, dissolving: false });
   live.current = { ...live.current, clips, addressOf, master };
@@ -61,7 +63,10 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
       position: () => {
         const { clips, cursor } = live.current;
         const index = clips.findIndex((c) => c.key === cursor?.key);
-        return index < 0 ? 0 : startOf(clips, index) + Math.min(lengthOf(clips[index]), Math.max(0, cursor!.at - clips[index].start));
+        if (index < 0) return 0;
+        // the length is in whole frames, a little more or less than what is between the two ends: the end is the end
+        const into = cursor!.at >= clips[index].end ? Infinity : Math.max(0, cursor!.at - clips[index].start);
+        return startOf(clips, index) + Math.min(lengthOf(clips[index]), into);
       },
     };
   });
@@ -124,9 +129,20 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const start = (el: HTMLVideoElement | null) => {
-    // a play that the next pause interrupts, or a file that cannot be decoded, is not an error of the page
-    el?.play()?.catch?.(() => undefined);
+  const fail = (key: string) => {
+    stop();
+    // the next time the files are opened again: they may be right by then
+    videos.forEach((v) => v.current && delete v.current.dataset.address);
+    setFailed(key);
+  };
+
+  const start = (el: HTMLVideoElement | null, clip: MontageClip) => {
+    const address = el?.dataset.address;
+    el?.play()?.catch?.((e: unknown) => {
+      // a play that the next pause or the next file interrupts is not a failure
+      if ((e as DOMException | null)?.name === 'AbortError') return;
+      if (live.current.playing && el.dataset.address === address) fail(clip.key);
+    });
   };
 
   // shows a moment of the video of an excerpt (it may be the very end, to see where it stops)
@@ -140,7 +156,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     const shown = load(live.current.slot, clip, Math.max(clip.start, Math.min(at, clip.end - END_SLACK_SEC)));
     if (!shown) element(live.current.slot)?.pause();
     if (live.current.playing) {
-      if (shown) start(element(live.current.slot));
+      if (shown) start(element(live.current.slot), clip);
       prepareNext(index);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,6 +193,8 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     const clip = clips[index];
     const el = element(live.current.slot);
     const there = live.current.addressOf(clip) !== null;
+    // the file broke while it played: the clock would wait for it for ever
+    if (there && el?.error) return fail(clip.key);
     if (there && el && !el.ended && el.currentTime < clip.end - END_SLACK_SEC) {
       if (el.seeking || el.readyState === 0) return;
       move(clip.key, Math.max(clip.start, el.currentTime));
@@ -189,8 +207,9 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
         live.current.dissolving = true;
         load(live.current.slot === 0 ? 1 : 0, next, next.start + into);
         Object.assign(over.style, { visibility: 'visible', zIndex: '1' });
-        start(over);
+        start(over, next);
       }
+      if (over.error) return fail(next.key);
       const part = Math.min(1, into / overlap);
       over.style.opacity = String(part);
       el.volume = previewVolume(clip) * live.current.master * Math.cos((part * Math.PI) / 2);
@@ -213,7 +232,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     setSlot(other);
     move(clips[next].key, already ? Math.max(clips[next].start, element(other)!.currentTime) : clips[next].start);
     settle();
-    if (!already) start(element(other));
+    if (!already) start(element(other), clips[next]);
     prepareNext(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, stop]);
@@ -240,6 +259,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     const at = clips.findIndex((c) => c.key === cursor?.key);
     if (at < 0 || playable(0) < 0) return;
     live.current.playing = true;
+    setFailed(null);
     setPlaying(true);
     // at the end it begins again
     const over = at === clips.length - 1 && cursor!.at >= clips[at].end - 0.05;
@@ -255,5 +275,5 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
   }, [clips, master]);
 
   const index = clips.findIndex((c) => c.key === current);
-  return { videos, slot, playing, index, clock, total: totalOf(clips), toggle, seek, show, stop };
+  return { videos, slot, playing, failed, index, clock, total: totalOf(clips), toggle, seek, show, stop };
 }

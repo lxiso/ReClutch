@@ -314,6 +314,7 @@
     "editorMusic": "Music",
     "editorMusicAdd": "Add music",
     "editorMusicRemove": "Remove music",
+    "editorPlayFailed": "The preview stopped because {{file}} could not be played.",
     "editorMusicMissing": "The music file is not where it was. Pick it again or remove it to export.",
     "editorSoundPartial": "The preview plays the original sound. The volumes chosen here are heard in the exported video.",
     "editorError_invalid_music": "This file cannot be used as music.",

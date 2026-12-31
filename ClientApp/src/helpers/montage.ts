@@ -63,31 +63,39 @@ export const newKey = () => `c${++keys}`;
 // to the millisecond: finer than a frame, and the host gives back the same number it was sent
 export const roundMs = (seconds: number) => Math.round(seconds * 1000) / 1000;
 
-export const lengthOf = (clip: { start: number; end: number }) => Math.max(0, clip.end - clip.start);
+// The exported file has a whole number of frames of each excerpt, so that is how long an excerpt lasts here too: in seconds, what is
+// rounded away adds up, and the title and the music would be somewhere else in the file. The host has the same rule
+// (MontageArgs.Frames and MontageArgs.Overlap), and Tests/montage-lengths.json holds the two to the same numbers
+export const FPS = 60;
+export const framesOf = (seconds: number) => Math.round(Math.max(0, seconds) * FPS);
+const framesIn = (clip: { start: number; end: number }) => framesOf(clip.end - clip.start);
 
-// how long an excerpt and the next are seen together: what was asked for, but no more than half of either (the host has the same
-// rule, MontageProjectStore.TotalSec)
-export function overlapOf(clips: MontageClip[], index: number): number {
+export const lengthOf = (clip: { start: number; end: number }) => framesIn(clip) / FPS;
+
+// how long an excerpt and the next are seen together: what was asked for, but no more than half of either
+function overlapFrames(clips: MontageClip[], index: number): number {
   const next = clips[index + 1];
-  return next ? Math.min(clips[index].fade, lengthOf(clips[index]) / 2, lengthOf(next) / 2) : 0;
+  return next ? Math.min(framesOf(clips[index].fade), Math.floor(Math.min(framesIn(clips[index]), framesIn(next)) / 2)) : 0;
 }
+export const overlapOf = (clips: MontageClip[], index: number) => overlapFrames(clips, index) / FPS;
 
 // when an excerpt begins in the montage: a dissolve begins before the one ahead of it has ended
-export function startOf(clips: MontageClip[], index: number): number {
+function startFrames(clips: MontageClip[], index: number): number {
   let at = 0;
-  for (let i = 0; i < index; i++) at += lengthOf(clips[i]) - overlapOf(clips, i);
+  for (let i = 0; i < index; i++) at += framesIn(clips[i]) - overlapFrames(clips, i);
   return at;
 }
+export const startOf = (clips: MontageClip[], index: number) => startFrames(clips, index) / FPS;
 // the same for all of them at once
 export function startsOf(clips: MontageClip[]): number[] {
   let at = 0;
   return clips.map((clip, i) => {
-    const start = at;
-    at += lengthOf(clip) - overlapOf(clips, i);
+    const start = at / FPS;
+    at += framesIn(clip) - overlapFrames(clips, i);
     return start;
   });
 }
-export const totalOf = (clips: MontageClip[]) => (clips.length ? startOf(clips, clips.length - 1) + lengthOf(clips[clips.length - 1]) : 0);
+export const totalOf = (clips: MontageClip[]) => (clips.length ? (startFrames(clips, clips.length - 1) + framesIn(clips[clips.length - 1])) / FPS : 0);
 
 // a moment of the montage as an excerpt and a moment of its video (in a dissolve, the one that is ending). The end of the montage
 // is the end of its last excerpt
@@ -96,7 +104,7 @@ export function locate(clips: MontageClip[], time: number): { index: number; at:
   const wanted = Math.max(0, time);
   for (let index = 0; index < clips.length; index++) {
     const into = wanted - startOf(clips, index);
-    if (into < lengthOf(clips[index])) return { index, at: clips[index].start + Math.max(0, into) };
+    if (into < lengthOf(clips[index])) return { index, at: Math.min(clips[index].end, clips[index].start + Math.max(0, into)) };
   }
   return { index: clips.length - 1, at: clips[clips.length - 1].end };
 }
@@ -180,6 +188,9 @@ export function applyEdit(h: MontageHistory, patch: Partial<MontageDoc>, tag: st
   const same = tag !== null && tag === h.tag;
   return { past: same ? h.past : [...h.past, h.present].slice(-MAX_HISTORY), present, future: [], tag };
 }
+
+// the control was let go: the next edit is another one, even with the same tag
+export const closeEdit = (h: MontageHistory): MontageHistory => (h.tag === null ? h : { ...h, tag: null });
 
 export function undo(h: MontageHistory): MontageHistory {
   if (h.past.length === 0) return h;

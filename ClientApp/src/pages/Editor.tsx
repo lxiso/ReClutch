@@ -15,7 +15,7 @@ import {
 } from '../helpers/montage';
 import { MAX_FADE_SEC, MAX_TITLE_LENGTH, MAX_VOLUME, TITLE_PLACES, setClip, setShape, titleIsOver } from '../helpers/montage';
 import {
-  createProject, editProject, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
+  createProject, editProject, endEdit, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
 } from '../helpers/montageSession';
 import type { AudioStream } from '../helpers/libraryStreams';
 import { PlaybackClock, useClock, usePlayback } from '../helpers/montagePlayback';
@@ -215,7 +215,10 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
       const key = e.key.toLowerCase();
       if (command && key === 'z' && !e.shiftKey) undoProject(id);
       else if (command && (key === 'y' || (key === 'z' && e.shiftKey))) redoProject(id);
-      else if (key === 'delete' && selected) edit((list) => removeClip(list, selected.key));
+      else if (key === 'delete' && selected) {
+        // held down it would take the excerpts that come after, one by one
+        if (!e.repeat) edit((list) => removeClip(list, selected.key));
+      }
       else if (key === ' ' && !target?.closest?.('button')) preview.toggle();
       else if (command || e.altKey) return;
       else if (key === 's') {
@@ -234,6 +237,17 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
     return () => document.removeEventListener('keydown', onKey);
       // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, preview.toggle, preview.seek, preview.total, selected?.key]);
+
+  // a control was let go: what it changes next is undone apart. A text is one edit until it is left
+  useEffect(() => {
+    const letGo = (e: Event) => {
+      if (e.type === 'keyup' && (e.target as HTMLInputElement | null)?.type === 'text') return;
+      endEdit(id);
+    };
+    const events = ['pointerup', 'pointercancel', 'keyup', 'focusout'];
+    events.forEach((name) => window.addEventListener(name, letGo));
+    return () => events.forEach((name) => window.removeEventListener(name, letGo));
+  }, [id]);
 
   if (!project || project.status === 'loading') return <div role='status'>{t('editorLoading')}</div>;
   if (project.status === 'failed' || !doc) {
@@ -255,7 +269,9 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const canEdit = !!selected && there(selected);
   const last = preview.index === clips.length - 1;
   const alert = 'flex items-center gap-3 text-[13px] text-danger';
+  const failed = clips.find((c) => c.key === preview.failed);
   const notices = [
+    failed && <div key='play' role='alert' className={alert}>{t('editorPlayFailed', { file: media?.get(failed.mediaId)?.fileName ?? nameOf(failed) })}</div>,
     project.recovered && <div key='recovered' role='status' className='text-[13px]'>{t('editorRecovered')}</div>,
     project.save === 'failed' && (
       <div key='failed' role='alert' className={alert}>
