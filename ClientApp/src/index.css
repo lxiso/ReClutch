@@ -86,6 +86,10 @@
   outline: 2px solid rgb(var(--accent-text));
   outline-offset: 2px;
 }
+/* the menu cuts what is outside of it */
+.menu-item:focus-visible {
+  outline-offset: -2px;
+}
 
 input[type='checkbox'],
 input[type='radio'],
@@ -172,12 +176,6 @@ code {
 /* what the user can take to another place, against the rule above for everything else */
 [draggable='true'] {
   -webkit-user-drag: element;
-}
-
-.dropdown:focus-within .dropdown-menu {
-  opacity: 1;
-  transform: translate(0) scale(1);
-  visibility: visible;
 }
 
 .shim-blue {

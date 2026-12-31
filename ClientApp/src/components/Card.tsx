@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { formatBytes } from '../helpers/utils';
 import { postMessage } from '../helpers/messenger';
+import ActionMenu from './ActionMenu';
 import { gameLabel } from '../helpers/libraryImport';
 import { momentsOf, tallyOf } from '../helpers/moments';
 import MatchLine from './MatchLine';
@@ -147,6 +148,43 @@ export const Card: React.FC<Props> = ({
     modalCtx?.setOpen(true);
   }
 
+  const actions: ContextMenuItem[] = [
+    // compressing writes a file next to the video: not for a file that stays where the user keeps it
+    ...(!external && !unavailable
+      ? [{ name: t('componentsCardItem01'), onClick: handleCompress }]
+      : []),
+    // there is no file to show while it is not there
+    ...(!unavailable
+      ? [
+          {
+            name: t('componentsCardItem02'),
+            // by identity when the library knows the video: where a reference is, the interface does not say
+            onClick: () =>
+              id
+                ? postMessage('LibraryShowInFolder', { id })
+                : postMessage('ShowInFolder', { filePath: `${game}/${video}` }),
+          },
+        ]
+      : []),
+    ...(canLocate
+      ? [{ name: t('libraryRelinkAction'), onClick: () => !locating && onLocate?.() }]
+      : []),
+    ...(external
+      ? // the file is not deleted from here, only the library forgets it
+        [{ name: t('libraryRemoveFromLibrary'), onClick: () => onRemoveReference?.() }]
+      : !unavailable
+        ? [
+            {
+              name: t('componentsCardItem03'),
+              onClick: () => postMessage('Delete', { filePaths: [`${game}/${video}`] }),
+            },
+          ]
+        : []),
+    ...(videoType === 'Clips' && !external && !unavailable
+      ? [{ name: t('componentsCardItem04'), onClick: handleUpload }]
+      : []),
+  ];
+
   return (
     <div
       className={
@@ -155,78 +193,11 @@ export const Card: React.FC<Props> = ({
       }
     >
       <CardCheckbox label={video} checked={checked === true} onChange={onChange} />
-      <div className='absolute right-2 top-2 z-40 dropdown'>
-        <button
-          type='button'
-          aria-label={t('cardMenu')}
-          title={t('cardMenu')}
-          className='flex h-8 w-8 items-center justify-center rounded-md bg-[#121315]/80 text-white opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100'
-        >
-          <svg aria-hidden width='16' height='16' fill='currentColor' viewBox='0 0 16 16'>
-            <path d='M3 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z' />
-          </svg>
-        </button>
-        <div className='opacity-0 invisible dropdown-menu transition-all duration-300 transform origin-top-right -translate-y-2 scale-95'>
-          <div className='absolute right-0 w-auto mt-2 origin-top-right menu' role='menu'>
-            {/* compressing writes a file next to the video: not for a file that stays where the user keeps it */}
-            {!external && !unavailable && (
-              <div
-                className='menu-item'
-                onClick={() => {
-                  handleCompress();
-                }}
-              >
-                {t('componentsCardItem01')}
-              </div>
-            )}
-            {/* there is no file to show while it is not there */}
-            {!unavailable && (
-              <div
-                className='menu-item'
-                onClick={() => {
-                  // by identity when the library knows the video: where a reference is, the interface does not say
-                  if (id) postMessage('LibraryShowInFolder', { id });
-                  else postMessage('ShowInFolder', { filePath: `${game}/${video}` });
-                }}
-              >
-                {t('componentsCardItem02')}
-              </div>
-            )}
-            {canLocate && (
-              <div className='menu-item' onClick={() => !locating && onLocate?.()}>
-                {t('libraryRelinkAction')}
-              </div>
-            )}
-            {external ? (
-              // the file is not deleted from here, only the library forgets it
-              <div className='menu-item' onClick={() => onRemoveReference?.()}>
-                {t('libraryRemoveFromLibrary')}
-              </div>
-            ) : (
-              !unavailable && (
-                <div
-                  className='menu-item'
-                  onClick={() => {
-                    postMessage('Delete', { filePaths: [`${game}/${video}`] });
-                  }}
-                >
-                  {t('componentsCardItem03')}
-                </div>
-              )
-            )}
-            {videoType === 'Clips' && !external && !unavailable && (
-              <div
-                className='menu-item'
-                onClick={() => {
-                  handleUpload();
-                }}
-              >
-                {t('componentsCardItem04')}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      <ActionMenu label={t('cardMenu')} items={actions} className='absolute right-2 top-2 z-40'>
+        <svg aria-hidden width='16' height='16' fill='currentColor' viewBox='0 0 16 16'>
+          <path d='M3 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z' />
+        </svg>
+      </ActionMenu>
       {canLocate && (
         // outside the link: a button inside it would also open the (absent) video. Always visible: the menu shows on hover only
         <div className='absolute z-50 w-full flex justify-center' style={{ top: '35%' }}>
