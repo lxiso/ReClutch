@@ -102,11 +102,9 @@ function App() {
     let message = eventData.message;
     let data = JSON.parse(eventData.data);
 
-    // the console keeps what it is given while the window is open: not the lists (megabytes each), nor the clock of the
-    // recording, which comes ten times a second
-    if (message === 'RetrieveVideos') console.log(message);
-    else if (data && data.title !== 'Downloading' && data.id !== 'Recording')
-      console.log(message, data);
+    // the console keeps what it is given while the window is open: the name alone, since the lists are megabytes each and the
+    // settings carry the passwords and the keys of the uploads. Not the clock of the recording, which comes all the time
+    if (data && data.title !== 'Downloading' && data.id !== 'Recording') console.log(message);
 
     switch (message) {
       case 'RetrieveVideos':
