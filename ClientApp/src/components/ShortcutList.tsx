@@ -11,6 +11,7 @@ const GROUPS: { title: string; keys: [string[], string][] }[] = [
       [['Shift + ,', 'Shift + .'], 'shortcutSpeed'],
       [['↑', '↓'], 'shortcutVolume'],
       [['Home', 'End'], 'shortcutEnds'],
+      [['Alt + F'], 'playerFullScreen'],
     ],
   },
   {

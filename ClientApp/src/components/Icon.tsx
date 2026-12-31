@@ -15,6 +15,8 @@ const PATHS = {
       <path d='M9.7 9.6a2.4 2.4 0 1 1 3.5 2.2c-.8.4-1.2.9-1.2 1.7M12 16.4v.1' />
     </>
   ),
+  fullScreen: <path d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5' />,
+  exitFullScreen: <path d='M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' />,
   mark: <path d='M7 4h10v16l-5-4-5 4z' />,
   cut: (
     <>
