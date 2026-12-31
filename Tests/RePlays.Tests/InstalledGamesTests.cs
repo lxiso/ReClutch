@@ -34,6 +34,32 @@ namespace RePlays.Tests {
             Assert.Null(InstalledGames.FromEpicManifest(json));
         }
 
+        // the lines of the launcher 0.139.0
+        [Fact]
+        public void The_games_of_the_newer_Epic_launcher_are_the_last_line_of_each_installation() {
+            var games = InstalledGames.FromEpicInstallations("""
+                {"version":1,"writtenAt":"2026-12-30T00:00:00Z","entries":10}
+                {"installationId":"a","complete":false,"dir":"C:\\Users\\me\\Old\\AlanWake2","namespace":"c4763f23","launchExecutable":"AlanWake2.exe"}
+                {"installationId":"e","complete":true,"dir":"C:\\Users\\me\\Epic Games\\UE_5.8","namespace":"ue"}
+                {"installationId":"p","complete":true,"dir":"C:\\Users\\me\\Epic Games\\Plugin","namespace":"ue","parentInstallationId":"e"}
+                {"installationId":"d","complete":true,"dir":"C:\\Users\\me\\Epic Games\\Extra","namespace":"c4763f23","parentInstallationId":"a"}
+                {"installationId":"a","complete":true,"dir":"C:\\Users\\me\\Epic Games\\AlanWake2","namespace":"c4763f23","launchExecutable":"AlanWake2.exe"}
+                {"installationId":"b","dir":"C:\\Users\\me\\Epic Ga
+                """);
+            Assert.Equal("Alan Wake 2", Assert.Single(games).Title);
+            Assert.NotNull(InstalledGames.Find(games, @"C:\Users\me\Epic Games\AlanWake2\AlanWake2.exe"));
+            Assert.Null(InstalledGames.Find(games, @"C:\Users\me\Old\AlanWake2\AlanWake2.exe"));
+            Assert.Empty(InstalledGames.FromEpicInstallations(null));
+        }
+
+        [Theory]
+        [InlineData("RocketLeague", "Rocket League")]
+        [InlineData("Cyberpunk 2077", "Cyberpunk 2077")]
+        [InlineData("GTAV", "GTAV")]
+        public void The_folder_becomes_a_title(string folder, string title) {
+            Assert.Equal(title, Assert.Single(InstalledGames.FromEpicInstallations($$"""{"installationId":"a","dir":"D:\\Epic\\{{folder}}"}""")).Title);
+        }
+
         [Theory]
         [InlineData(@"D:\")]
         [InlineData(@"C:\Program Files")]
