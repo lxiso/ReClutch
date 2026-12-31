@@ -128,9 +128,12 @@ namespace RePlays {
             SettingsService.LoadSettings();
             Texts.Language = () => SettingsService.Settings.generalSettings.language;
             Updater.ApplyBuildChannel();
-            SettingsService.UpdateGpuManufacturer();
             SettingsService.SaveSettings();
-            StorageService.ManageStorage();
+            // asking the system for the video card and going through the recordings can take a while, and the window waits for neither
+            System.Threading.Tasks.Task.Run(() => {
+                SettingsService.UpdateGpuManufacturer();
+                StorageService.ManageStorage();
+            });
             // the folders outside the library: scanned in the background, one thing at a time, and not while recording
             StartLibraryWatch();
             KeybindService.Start();
