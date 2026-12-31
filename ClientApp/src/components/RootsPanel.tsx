@@ -191,7 +191,7 @@ export const RootForm: React.FC<{
 function whenText(iso?: string | null): string | null {
   if (!iso) return null;
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString(document.documentElement.lang || undefined);
 }
 
 const RootRow: React.FC<{

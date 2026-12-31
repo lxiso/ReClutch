@@ -82,7 +82,7 @@ describe('parseStreams', () => {
       stream(6, { kind: 'input', label: 'Default Device' }),
       stream(7, { title: 'In the file', kind: 'input', label: null }),
     ])!;
-    expect(out.map((s) => trackName(s, t))).toEqual(['audioTrackCombined', 'audioTrackInput:Mic', 'In the file', 'In the file', 'audioTrackN:5', 'audioTrackOutput:Default Device', 'audioTrackInput:Default Device', 'In the file']);
+    expect(out.map((s) => trackName(s, t))).toEqual(['audioTrackCombined', 'audioTrackInput:Mic', 'In the file', 'In the file', 'audioTrackN:5', 'audioTrackOutput:deviceDefault', 'audioTrackInput:deviceDefault', 'In the file']);
   });
 
   it('accepts an empty list (a source with no audio)', () => {
