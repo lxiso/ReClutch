@@ -7,6 +7,8 @@ namespace RePlays.Capture {
         bool Exists(string path);
         string ReadAllText(string path);
         void WriteAllText(string path, string content);
+        // the same, on the disk before it returns: without it a power cut can leave a file of the right size full of zeros
+        void WriteAllTextDurable(string path, string content) => WriteAllText(path, content);
         void Move(string source, string destination, bool overwrite);
         // swaps the destination for the source in one step, the destination staying whole if it fails
         void Replace(string source, string destination);
@@ -23,6 +25,11 @@ namespace RePlays.Capture {
         public string ReadAllText(string path) => File.ReadAllText(path);
         public byte[] ReadAllBytes(string path) => File.ReadAllBytes(path);
         public void WriteAllText(string path, string content) => File.WriteAllText(path, content);
+        public void WriteAllTextDurable(string path, string content) {
+            using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+            stream.Write(new System.Text.UTF8Encoding(false).GetBytes(content));
+            stream.Flush(true);
+        }
         public void Move(string source, string destination, bool overwrite) => File.Move(source, destination, overwrite);
         public void Replace(string source, string destination) => File.Replace(source, destination, null);
         public void Copy(string source, string destination, bool overwrite) => File.Copy(source, destination, overwrite);
@@ -36,13 +43,26 @@ namespace RePlays.Capture {
         // what was just written lets go of it in a moment
         static readonly int[] RetryAfterMs = [40, 120, 300];
 
+        // a list of the settings can be changed by another thread while it is made into text
+        public static string Settled(Func<string> serialize) {
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    return serialize();
+                }
+                catch (InvalidOperationException) when (attempt < 5) {
+                    System.Threading.Thread.Sleep(20);
+                }
+            }
+        }
+
         // writes the content next to the file and puts it in place in one step. The file that was there is
         // never deleted first: when anything fails it is still there as it was. Returns false (and says why
         // through log) when the new content could not be put in place
-        public static bool WriteAtomic(IFileOps fs, string path, string content, Action<string> log = null) {
+        public static bool WriteAtomic(IFileOps fs, string path, string content, Action<string> log = null, bool durable = false) {
             string temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             try {
-                fs.WriteAllText(temp, content);
+                if (durable) fs.WriteAllTextDurable(temp, content);
+                else fs.WriteAllText(temp, content);
                 if (fs.Exists(path)) {
                     for (int attempt = 0; ; attempt++) {
                         try {

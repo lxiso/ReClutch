@@ -241,7 +241,7 @@ namespace RePlays.Library {
                 log($"Project {project.Id}: could not prepare the save: {e.Message}");
                 return new MontageOutcome(false, MontageCodes.WriteFailed);
             }
-            if (!SettingsFiles.WriteAtomic(files, path, JsonSerializer.Serialize(project, LibraryJson.Options), log)) return new MontageOutcome(false, MontageCodes.WriteFailed);
+            if (!SettingsFiles.WriteAtomic(files, path, JsonSerializer.Serialize(project, LibraryJson.Options), log, durable: true)) return new MontageOutcome(false, MontageCodes.WriteFailed);
             entries[project.Id] = new Entry { Id = project.Id, Project = project };
             Count();
             return new MontageOutcome(true, null, project);
