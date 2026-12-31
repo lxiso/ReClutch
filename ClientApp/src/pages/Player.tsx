@@ -708,18 +708,18 @@ export const Player: React.FC<Props> = ({ videos }) => {
     setBookmarks(newBookmarks);
     const length = durationNow();
     if (!length) return;
-    postMessage('UpdateBookmarks', {
-      videoPath: `/${game}/${video}`,
-      merge: false,
-      bookmarks: newBookmarks.map((b) => ({
-        type: b.type,
-        time: (b.time / 100) * length,
-        // kept so editing the markers does not forget which ones the automatic highlights placed
-        source: b.source,
-        eventId: b.eventId,
-        label: b.label,
-      })),
-    });
+    const saved = newBookmarks.map((b) => ({
+      type: b.type,
+      time: (b.time / 100) * length,
+      // kept so editing the markers does not forget which ones the automatic highlights placed
+      source: b.source,
+      eventId: b.eventId,
+      label: b.label,
+    }));
+    postMessage('UpdateBookmarks', { videoPath: `${game}/${video}`, merge: false, bookmarks: saved });
+    // the list is not asked for again: without this the video would open again with the old markers, and the next change to
+    // them would write over these
+    if (current?.metadata) current.metadata.bookmarks = saved as BookmarkInterface[];
   }
 
   function handleAddBookmark() {

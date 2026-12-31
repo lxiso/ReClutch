@@ -223,7 +223,7 @@ function App() {
         const bookmarks = stored[key]?.bookmarks;
         if (!video || !video.metadata?.duration || !bookmarks?.length) return;
         postMessage('UpdateBookmarks', {
-          videoPath: `/${video.game}/${video.fileName}`,
+          videoPath: `${video.game}/${video.fileName}`,
           merge: true,
           bookmarks: bookmarks.map((b: any) => ({
             type: b.type,

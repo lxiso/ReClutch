@@ -65,6 +65,8 @@ describe('editing and using markers', () => {
     fireEvent.change(screen.getByTestId('marker-time'), { target: { value: '25' } });
     fireEvent.keyDown(screen.getByTestId('marker-time'), { key: 'Enter' });
     const message = posted.filter((p) => p.message === 'UpdateBookmarks').at(-1)!.data;
+    // inside the recordings folder: the host refuses a path that begins with a slash, and nothing would be saved
+    expect(message.videoPath).toBe('G/x.mp4');
     expect(message.bookmarks[0]).toEqual({ type: 0, time: 25, source: 'manual', eventId: 'one', label: 'Opening' });
     expect(message.bookmarks[1]).toEqual({ type: 1, time: 60, source: 'auto', eventId: 'two', label: 'Second' });
     // the playhead stayed at 20, so the next marker is the one just moved
@@ -74,6 +76,26 @@ describe('editing and using markers', () => {
     expect(video.currentTime).toBe(60);
     fireEvent.click(screen.getByRole('button', { name: 'markerPrevious' }));
     expect(video.currentTime).toBe(25);
+  });
+
+  it('shows the saved markers when the video is opened again, and does not lose them with the next one', () => {
+    const video = play();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Second' }), { key: 'ArrowRight' });
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'First' }), { button: 0 });
+    fireEvent.change(screen.getByTestId('marker-label'), { target: { value: 'Opening' } });
+    fireEvent.keyDown(screen.getByTestId('marker-label'), { key: 'Enter' });
+    fireEvent.blur(screen.getByTestId('marker-label'));
+    video.currentTime = 40;
+    fireEvent.timeUpdate(video);
+    fireEvent.click(screen.getByRole('button', { name: 'playerMark' }));
+    const before = posted.filter((p) => p.message === 'UpdateBookmarks').at(-1)!.data.bookmarks;
+    expect(before).toHaveLength(3);
+    // the video loads again, with what the list of the application holds
+    fireEvent.loadedMetadata(video);
+    fireEvent.click(screen.getByRole('button', { name: 'playerMark' }));
+    const after = posted.filter((p) => p.message === 'UpdateBookmarks').at(-1)!.data.bookmarks;
+    expect(after).toHaveLength(4);
+    expect(after.slice(0, 3)).toEqual(before);
   });
 
   it('moves the focused marker with the arrow keys, keeping its source and event id', () => {

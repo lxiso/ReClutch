@@ -466,6 +466,19 @@ namespace RePlays.Tests {
             Assert.False(File.Exists(e.Full("Exports/" + name)));
         }
 
+        // what the host does with the path of UpdateBookmarks: the name of the library, then the guard
+        [Theory]
+        [InlineData("")]
+        [InlineData("/")]
+        public void The_path_of_a_recording_passes_the_guard_with_or_without_a_slash_before_it(string before) {
+            using var e = new Env();
+            var item = e.Session("Valorant");
+            string root = Path.GetDirectoryName(Path.GetDirectoryName(e.Full(item.Rel)));
+            var rejection = MediaPathGuard.TryResolve(root, e.H.Facade.RelOf(MediaPathGuard.NormalizeFromUi(before + item.Rel)), out var media, out string detail);
+            Assert.True(rejection == PathRejection.None, detail);
+            Assert.Equal(Path.GetFullPath(e.Full(item.Rel)), media.FullPath);
+        }
+
         [Fact]
         public void A_file_made_a_moment_ago_is_found_by_delete_after_the_index_is_brought_up_to_date() {
             using var e = new Env();
