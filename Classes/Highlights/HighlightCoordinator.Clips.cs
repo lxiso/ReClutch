@@ -125,13 +125,15 @@ namespace RePlays.Highlights {
 
                 var file = await host.InspectClipAsync(save.Path);
                 if (!file.Exists || !file.Settled || file.SizeBytes <= 0 || file.DurationSec <= 0) {
-                    string why = !file.Exists ? "the file never appeared" : !file.Settled ? "the file was still being written" : "the file could not be verified";
+                    string why = !file.Exists ? "the file never appeared" : !file.Settled ? "the file was still being written" : file.SizeBytes > 0 ? "the file does not play yet" : "the file is empty";
                     string message = !file.Exists ? T("Clip not saved, the file never appeared")
                         : !file.Settled ? T("Clip not saved, the file was still being written")
+                        : file.SizeBytes > 0 ? T("Clip not verified, the file does not play yet and was left in place")
                         : T("Clip not saved, the file could not be verified");
                     host.Log($"Clips not cut, {why}: {save.Path}");
-                    // a file that is still being written is left alone; an unusable one is not kept
-                    if (file.Exists && file.Settled) host.DeleteClipFile(save.Path);
+                    // one that is still being written, or does not play yet, is left alone: a replay in the staging folder is looked
+                    // at again when the application opens (StagedReplays)
+                    if (file.Exists && file.Settled && file.SizeBytes <= 0) host.DeleteClipFile(save.Path);
                     host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, message));
                     FailAll("file_unusable");
                     return false;

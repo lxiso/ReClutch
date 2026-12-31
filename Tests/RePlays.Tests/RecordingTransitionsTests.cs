@@ -99,6 +99,34 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public async Task Leaving_ends_the_recording_and_nothing_starts_after_it() {
+            Assert.True(await transitions.CloseAsync(Stop, TimeSpan.FromSeconds(30)));
+            Assert.Equal((0, 1), (open, ended));
+            Assert.False(transitions.TryBeginStart());
+            // with nothing to end it does not wait
+            Assert.True(await transitions.CloseAsync(Stop, TimeSpan.FromSeconds(30)));
+            Assert.Equal(1, ended);
+            transitions.Reopen();
+            Assert.True(transitions.TryBeginStart());
+        }
+
+        [Fact]
+        public async Task Leaving_waits_for_a_start_that_is_on_its_way() {
+            await transitions.StopAsync(Stop);
+            Assert.True(transitions.TryBeginStart());
+            var leaving = transitions.CloseAsync(Stop, TimeSpan.FromSeconds(30));
+            Assert.False(leaving.IsCompleted);
+            transitions.EndStart(true);
+            Assert.True(await leaving);
+            Assert.Equal(2, ended);
+        }
+
+        [Fact]
+        public async Task Leaving_does_not_wait_forever_for_a_recorder_that_hangs() {
+            Assert.False(await transitions.CloseAsync(() => new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(50)));
+        }
+
+        [Fact]
         public void A_lost_output_is_tried_again_once_and_never_on_a_full_disk() {
             long plenty = 50L * 1024 * 1024 * 1024;
             Assert.Equal(LostOutputAction.Restart, LostOutputPolicy.Decide(-4, plenty, null));

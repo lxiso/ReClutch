@@ -149,6 +149,7 @@ namespace RePlays.Services {
             public Task<ClipFileInfo> InspectClipAsync(string path) {
                 return Task.Run(async () => {
                     var watch = System.Diagnostics.Stopwatch.StartNew();
+                    bool unread = false;
                     var info = await ClipFileWaiter.WaitAsync(
                         () => File.Exists(path) ? new FileSnapshot(true, new FileInfo(path).Length) : new FileSnapshot(false, 0),
                         () => {
@@ -157,11 +158,14 @@ namespace RePlays.Services {
                             }
                             catch (Exception e) {
                                 Logger.WriteLine("Could not probe the clip: " + e.Message);
+                                unread = true;
                                 return 0;
                             }
                         },
                         ms => Task.Delay(ms),
                         () => watch.ElapsedMilliseconds);
+                    // ffprobe did not even start: that says nothing about the clip, so it is left where it is
+                    if (unread) info = info with { Settled = false };
                     // what a save weighs per second is what tells how long the buffer really is when the rate of
                     // the encoder is not fixed (CQP, CRF): from the first save on it is measured and not guessed
                     if (info.Exists && info.Settled) Recorder?.ObserveSave(info.SizeBytes, info.DurationSec);

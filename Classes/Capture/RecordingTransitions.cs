@@ -14,6 +14,9 @@ namespace RePlays.Capture {
         RecordingState state = RecordingState.Idle;
         // completes when the stop that is running, or that a restart was asked for, is over
         TaskCompletionSource ending;
+        // completes when the start that is running is over
+        TaskCompletionSource starting;
+        bool closed;
 
         public RecordingTransitions(Action<Exception> onError = null) {
             this.onError = onError ?? (_ => { });
@@ -23,14 +26,43 @@ namespace RePlays.Capture {
 
         public bool TryBeginStart() {
             lock (sync) {
-                if (state != RecordingState.Idle) return false;
+                if (closed || state != RecordingState.Idle) return false;
                 state = RecordingState.Starting;
+                starting = NewSignal();
                 return true;
             }
         }
 
         public void EndStart(bool started) {
-            lock (sync) state = started ? RecordingState.Recording : RecordingState.Idle;
+            lock (sync) {
+                state = started ? RecordingState.Recording : RecordingState.Idle;
+                starting?.SetResult();
+                starting = null;
+            }
+        }
+
+        public bool Closed { get { lock (sync) return closed; } }
+
+        // the application is leaving: nothing starts from here on, and what is being recorded is ended. A start that is on its
+        // way is waited for, since there is no file to end until it is over. False when it did not end within the limit
+        public async Task<bool> CloseAsync(Func<Task> stop, TimeSpan limit) {
+            Task start;
+            lock (sync) {
+                closed = true;
+                start = starting?.Task ?? Task.CompletedTask;
+            }
+            var end = EndAsync();
+            return await Task.WhenAny(end, Task.Delay(limit)) == end;
+
+            async Task EndAsync() {
+                await start;
+                await StopAsync(stop);
+            }
+        }
+
+        // it did not leave after all
+        public void Reopen() {
+            lock (sync) closed = false;
         }
 
         // stop: closes the file and ends the session. Whoever asks while it runs waits for the same one, and a restart that is

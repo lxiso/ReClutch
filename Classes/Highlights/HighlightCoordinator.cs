@@ -416,8 +416,14 @@ namespace RePlays.Highlights {
                 host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not verified, the file was still being written and was left in place")));
                 return SaveOutcome.Failed;
             }
-            if (file.SizeBytes <= 0 || file.DurationSec <= 0) {
-                host.Log($"Clip file is not usable: {save.Path}");
+            if (file.SizeBytes > 0 && file.DurationSec <= 0) {
+                // a disk that is slow can stop for longer than was waited, and the rest of the file still comes
+                host.Log($"Clip file does not play yet, left in place: {save.Path}");
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not verified, the file does not play yet and was left in place")));
+                return SaveOutcome.Failed;
+            }
+            if (file.SizeBytes <= 0) {
+                host.Log($"Clip file is empty: {save.Path}");
                 host.DeleteClipFile(save.Path);
                 host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not saved, the file could not be verified")));
                 return SaveOutcome.Failed;

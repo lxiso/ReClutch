@@ -78,6 +78,20 @@ namespace RePlays.Tests {
             Assert.Equal(["clip1.mp4"], host.Inner.Deleted);
         }
 
+        [Theory]
+        [InlineData(1000, false)]
+        [InlineData(0, true)]
+        public async Task AReplayThatDoesNotPlayIsLeftInPlaceUnlessItIsEmpty(long size, bool deleted) {
+            var (c, host) = Setup(saveR: 600, fileLength: 120);
+            host.Inner.InspectResult = new ClipFileInfo(true, size, 0);
+            var outcome = await c.RunClipAsync(c.RegisterClip(Req("clip-30", 30, 599)));
+
+            Assert.False(outcome.Published);
+            Assert.Empty(host.Cuts);
+            Assert.Equal(deleted, host.Inner.Deleted.Count == 1);
+            Assert.Equal(!deleted, Assert.Single(host.Inner.Notices).Message.Contains("left in place"));
+        }
+
         [Fact]
         public async Task EachCutEndsWhereItsOwnPressWas() {
             var (c, host) = Setup(saveR: 600, fileLength: 120);
