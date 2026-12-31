@@ -371,7 +371,6 @@ namespace RePlays.Services {
                 return (true, known.ForceDisplayCapture, known.Title);
             }
 
-            // TODO: also parse Epic games/Origin games
             if (exeFile.Replace("\\", "/").Contains("/steamapps/common/")) {
                 string gameName = GetNameForSteamGame(exeFile);
                 if (!string.IsNullOrEmpty(gameName))
@@ -382,6 +381,13 @@ namespace RePlays.Services {
                 string gameName = GetNameForXboxGame(exeFile);
                 if (!string.IsNullOrEmpty(gameName))
                     return (true, false, gameName);
+            }
+
+            // Epic, GOG, EA, Ubisoft, Battle.net... by the folder the store says the game is in
+            var installed = LauncherGamesService.Find(exeFile);
+            if (installed != null) {
+                Logger.WriteLine($"Installed game: input=\"{exeFile}\", folder=\"{installed.Folder}\"");
+                return (true, false, installed.Title);
             }
             return (false, false, "Game Unknown");
         }
