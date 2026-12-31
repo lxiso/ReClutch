@@ -51,10 +51,7 @@ namespace RePlays.Uploaders {
                 using (var formDataContent = new MultipartFormDataContent()) {
                     var titleContent = new StringContent(title);
                     var fileContent = new ProgressableStreamContent(new StreamContent(File.OpenRead(file)), 4096,
-                        (sent, total) => {
-                            WebMessage.DisplayToast(id, title, T("Upload"), "none", (long)((float)sent / total * 100),
-                                100);
-                        }
+                        percent => WebMessage.DisplayToast(id, title, T("Upload"), "none", percent, 100)
                     );
                     fileContent.Headers.ContentType = new MediaTypeHeaderValue("video/mp4");
                     formDataContent.Add(fileContent, "file", "video.mp4");
@@ -79,6 +76,8 @@ namespace RePlays.Uploaders {
                     // parse the response according the the response type and the responsepath setting using JSONpath or XMLPath
                     var content = response.Content.ReadAsStringAsync().Result;
                     Logger.WriteLine(response.StatusCode.ToString() + " " + content);
+                    // the page of an error is not the link of the video
+                    response.EnsureSuccessStatusCode();
 
                     string result;
                     switch (customSettings.responseType) {

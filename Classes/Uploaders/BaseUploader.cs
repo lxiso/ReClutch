@@ -17,11 +17,11 @@ namespace RePlays.Uploaders {
             private HttpContent content;
             private int bufferSize;
             //private bool contentConsumed;
-            private Action<long, long> progress;
+            private RePlays.Library.PercentSteps progress;
 
-            public ProgressableStreamContent(HttpContent content, Action<long, long> progress) : this(content, defaultBufferSize, progress) { }
+            public ProgressableStreamContent(HttpContent content, Action<int> progress) : this(content, defaultBufferSize, progress) { }
 
-            public ProgressableStreamContent(HttpContent content, int bufferSize, Action<long, long> progress) {
+            public ProgressableStreamContent(HttpContent content, int bufferSize, Action<int> progress) {
                 if (content == null) {
                     throw new ArgumentNullException("content");
                 }
@@ -31,7 +31,7 @@ namespace RePlays.Uploaders {
 
                 this.content = content;
                 this.bufferSize = bufferSize;
-                this.progress = progress;
+                this.progress = new RePlays.Library.PercentSteps(progress);
 
                 foreach (var h in content.Headers) {
                     this.Headers.Add(h.Key, h.Value);
@@ -43,7 +43,7 @@ namespace RePlays.Uploaders {
                     var buffer = new Byte[this.bufferSize];
                     long size;
                     TryComputeLength(out size);
-                    var uploaded = 0;
+                    long uploaded = 0;
 
 
                     using (var sinput = await content.ReadAsStreamAsync()) {
@@ -53,7 +53,7 @@ namespace RePlays.Uploaders {
 
                             //downloader.Uploaded = uploaded += length;
                             uploaded += length;
-                            progress?.Invoke(uploaded, size);
+                            progress.Report(uploaded, size);
 
                             //System.Diagnostics.Debug.WriteLine($"Bytes sent {uploaded} of {size}");
 
