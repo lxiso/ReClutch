@@ -551,7 +551,7 @@ namespace RePlays.Services {
         }
 
         // https://stackoverflow.com/a/55542400
-        public static bool IsFullscreen(nint windowHandle) {
+        public static bool IsFullscreen(nint windowHandle, bool log = true) {
 #if WINDOWS
             MONITORINFOEX monitorInfo = new();
             monitorInfo.cbSize = Marshal.SizeOf(monitorInfo);
@@ -566,12 +566,19 @@ namespace RePlays.Services {
                     && windowRect.Top == monitorInfo.rcMonitor.Top
                     && windowRect.Bottom == monitorInfo.rcMonitor.Bottom;
 
-                Logger.WriteLine($"Window handle fullscreen exclusive: {result}");
+                if (log) Logger.WriteLine($"Window handle fullscreen exclusive: {result}");
                 return result;
             }
-            Logger.WriteLine("Window handle not detected as fullscreen exclusive.");
+            if (log) Logger.WriteLine("Window handle not detected as fullscreen exclusive.");
 #endif
             return false;
+        }
+
+        // whether the window the user has in front is the game's
+        public static bool IsInFront(nint windowHandle, int pid) {
+            if (!GetForegroundWindow(out int frontPid, out nint front)) return false;
+            // the window of a game of the Store belongs to the program of Windows that draws its frame
+            return front == windowHandle || (pid != 0 && frontPid == pid) || GetClassName(front) == "ApplicationFrameWindow";
         }
 
 #if WINDOWS
