@@ -212,6 +212,20 @@ namespace RePlays.Services {
                 RestartPending = false;
                 RestartRecording();
             }
+            else await FollowSizeAsync();
+        }
+
+        // a change of size between the preparation of a recording and its start is told while there is nothing to restart yet, and
+        // is not told again
+        private static async Task FollowSizeAsync() {
+            try {
+                if (!await ActiveRecorder.SizeChangedAsync() || transitions.State != RecordingState.Recording) return;
+                Logger.WriteLine("The game changed its size while the recording was starting, restarting it with the new one");
+                RestartRecording();
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Could not check the size of the game: " + e);
+            }
         }
 
         private static void OnStarted(bool manual) {
@@ -370,7 +384,9 @@ namespace RePlays.Services {
                 }));
             IsRestarting = false;
             Logger.WriteLine(restarted ? "Recording restart successful" : "The recording was not restarted");
-            if (restarted && lostWhileStarting is long code) OnOutputLost(code);
+            if (!restarted) return;
+            if (lostWhileStarting is long code) OnOutputLost(code);
+            else await FollowSizeAsync();
         }
 
         private static DateTime? lastLost;

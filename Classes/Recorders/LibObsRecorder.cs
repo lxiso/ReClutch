@@ -28,6 +28,8 @@ namespace RePlays.Recorders {
         static IntPtr windowHandle = IntPtr.Zero;
         static IntPtr output = IntPtr.Zero;
         static Rect windowSize;
+        // the window windowSize was read from: the source can be switched to another one while recording
+        static IntPtr sizedWindow = IntPtr.Zero;
 
         // while a session runs this is the snapshot its profile resolved to (the global settings with the
         // game's overrides), so a change made in the settings never reaches an output that is open.
@@ -322,19 +324,45 @@ namespace RePlays.Recorders {
         const int MaxRetryAttempts = 20; // 20 retries
         public override async Task<bool> StartRecording() {
             if (output != IntPtr.Zero) return false;
+
+            // the graphics hook alone takes seconds, long enough for a game to go to full screen: the video would be open at the
+            // size it had before, and show only a part of the picture until the end
+            return await CaptureSize.PrepareAsync(3, async mayGiveUp => {
+                sizeChangedInStart = false;
+                bool started = await PrepareRecording(mayGiveUp);
+                // what the graphics hook asked for was about the size that is being left
+                if (sizeChangedInStart) RecordingService.RestartPending = false;
+                return (started, sizeChangedInStart);
+            });
+        }
+
+        bool sizeChangedInStart;
+
+        public override async Task<bool> SizeChangedAsync() {
+            // the screen has its own size, and with it nothing of the window is followed
+            if (windowHandle == IntPtr.Zero || windowHandle != sizedWindow || DisplayCapture) return false;
+            var opened = new FrameSize(windowSize.GetWidth(), windowSize.GetHeight());
+            return await CaptureSize.ChangedAsync(opened, () => {
+                Rect now = WindowService.GetWindowSize(windowHandle);
+                return new FrameSize(now.GetWidth(), now.GetHeight());
+            }, s => DetectionService.UserWhitelisted || IsValidAspectRatio(s.Width, s.Height), ms => Task.Delay(ms));
+        }
+
+        private async Task<bool> PrepareRecording(bool mayGiveUp) {
             lock (videoLock) videoInUse = true;
 
             // whatever the attempt opened (the profile of the session, the shortcuts of the game, sources,
             // encoders, the output) is released when it does not end started, so the next attempt resolves
             // the profile again from the settings it finds then
             return await StartAttempt.RunAsync(
-                StartRecordingCore,
+                () => StartRecordingCore(mayGiveUp),
                 ReleaseAll,
                 e => Logger.WriteLine("LibObs could not start the recording: " + e));
         }
 
-        private async Task<bool> StartRecordingCore() {
+        private async Task<bool> StartRecordingCore(bool mayGiveUp) {
             signalOutputStop = false;
+            DisplayCapture = false;
             var session = RecordingService.GetCurrentSession();
 
             // the profile of this game is resolved once, here, and the session keeps it (the encoder, the
@@ -369,6 +397,12 @@ namespace RePlays.Recorders {
             }
 #endif
             if (!await SetupVideoSources(recordWindow, session.Pid, session.ForceDisplayCapture)) return false;
+            // before the output exists: nothing was recorded yet, so no file is left behind
+            if (mayGiveUp && await SizeChangedAsync()) {
+                Logger.WriteLine("The game changed its size while the recording was being prepared, preparing it again");
+                sizeChangedInStart = true;
+                return false;
+            }
             SetupOutput(session.VideoSavePath);
             if (CaptureCapabilityNote(out string note)) Logger.WriteLine(note);
 
@@ -535,6 +569,8 @@ namespace RePlays.Recorders {
                     }
                 }
 #endif
+                // a hook that was seen until now is of a source that is gone: this one has not drawn anything yet
+                signalGCHookSuccess = false;
                 videoSources.TryAdd("gameplay", obs_source_create(videoSourceId, "gameplay", videoSourceSettings, IntPtr.Zero));
                 obs_data_release(videoSourceSettings);
 
@@ -753,6 +789,7 @@ namespace RePlays.Recorders {
 
         private async Task GetValidWindowSize() {
             int retryAttempt = 0;
+            sizedWindow = windowHandle;
             windowSize = WindowService.GetWindowSize(windowHandle);
             // sometimes, the inital window size might be in a middle of a transition, and gives us a weird dimension
             // this is a quick a dirty check: if there aren't more than 1120 pixels, we can assume it needs a retry
