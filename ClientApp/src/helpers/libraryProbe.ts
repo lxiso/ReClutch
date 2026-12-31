@@ -15,6 +15,10 @@ export interface ProbeStatus {
   paused: boolean;
 }
 
+// the host tells of its progress four times a second, and each time the whole lists would be asked for again: with a large library
+// that is megabytes at every notice. They are asked for at once, and then no more than once in this while
+export const PROBE_REFRESH_MS = 1000;
+
 export const NO_PROBE: ProbeStatus = { pending: 0, paused: false };
 
 export function parseProbeProgress(event: Event): ProbeProgress | null {
@@ -38,16 +42,32 @@ export function useLibraryProbe(listing: { game: string; sortBy: string }): Prob
   listingRef.current = listing;
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let waiting = false;
+    const ask = () => {
+      waiting = false;
+      requestVideos(listingRef.current);
+      timer = setTimeout(() => {
+        timer = null;
+        // what was made meanwhile is never left out: the last notice of the work is always followed by a list
+        if (waiting) ask();
+      }, PROBE_REFRESH_MS);
+    };
     const handler = (event: Event) => {
       const progress = parseProbeProgress(event);
       if (progress === null) return;
       setStatus((current) =>
         current.pending === progress.pending && current.paused === progress.paused ? current : { pending: progress.pending, paused: progress.paused },
       );
-      if (progress.updated > 0) requestVideos(listingRef.current);
+      if (progress.updated <= 0) return;
+      if (timer) waiting = true;
+      else ask();
     };
     addEventListener('message', handler);
-    return () => removeEventListener('message', handler);
+    return () => {
+      removeEventListener('message', handler);
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   return status;

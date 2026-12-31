@@ -62,7 +62,7 @@ const sent = (message: string) => posted.filter((p) => p.message === message);
 
 // the view of what is missing, with one missing reference in it
 const openMissing = (library: any) => {
-  render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+  render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scroll={{ current: 0 }} />);
   capabilities(library);
   fireEvent.click(screen.getByLabelText(/libraryMissingOnly/));
   answer(lastQuery().requestId, [item('gone.mp4')]);
@@ -187,7 +187,7 @@ describe('"Locate..." with a typed path', () => {
 
 describe('"Locate..." is offered only where the host says it answers it', () => {
   it('is not offered before the host has said what it can do, or when it does not say relink', () => {
-    render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+    render(<VideosPage videoType='Clips' gameList={['G']} game='All Games' sortBy='Latest' videos={[video('a.mp4')]} size={0} scroll={{ current: 0 }} />);
     fireEvent.click(screen.getByLabelText(/libraryMissingOnly/));
     answer(lastQuery().requestId, [item('gone.mp4')]);
     expect(screen.queryByText('locate gone.mp4')).toBeNull();
