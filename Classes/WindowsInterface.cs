@@ -4,6 +4,7 @@ using RePlays.Identity;
 using RePlays.Recorders;
 using RePlays.Services;
 using RePlays.Utils;
+using RePlays.Web;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -117,6 +118,7 @@ namespace RePlays {
                     MessageBox.Show(
                         T("Microsoft Edge WebView2 Runtime is required to run this application."),
                         T("Missing Microsoft Edge WebView2 Runtime"), MessageBoxButtons.OK);
+                return;
             }
 
             if (webView2 == null || webView2.IsDisposed) {
@@ -128,14 +130,27 @@ namespace RePlays {
                     AdditionalBrowserArguments = "--unlimited-storage --disable-web-security --allow-file-access-from-files --allow-file-access",
                     Language = CultureInfo.InstalledUICulture.TwoLetterISOLanguageName
                 };
-                CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, GetCfgFolder(), environmentOptions);
-                await webView2.EnsureCoreWebView2Async(environment);
+                try {
+                    CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, GetCfgFolder(), environmentOptions);
+                    await webView2.EnsureCoreWebView2Async(environment);
+                }
+                catch (Exception exception) {
+                    // the window was closed while it loaded, or the runtime is broken: the recording goes on, and opening the window tries again
+                    Logger.WriteLine("The interface could not be loaded: " + exception);
+                    DisposeWebView2();
+                }
             }
         }
 
         private void DisposeWebView2() {
             if (webView2 != null && !webView2.IsDisposed) {
-                webView2.CoreWebView2.PermissionRequested -= CoreWebView2PermissionRequested;
+                try {
+                    if (webView2.CoreWebView2 != null) webView2.CoreWebView2.PermissionRequested -= CoreWebView2PermissionRequested;
+                }
+                catch (Exception exception) {
+                    // the process of the browser is gone, and what was registered in it too
+                    Logger.WriteLine("The browser of the interface had already ended: " + exception.Message);
+                }
                 webView2.CoreWebView2InitializationCompleted -= CoreWebView2InitializationCompleted;
                 webView2.WebMessageReceived -= WebMessageReceivedAsync;
                 webView2.Dispose();
@@ -147,11 +162,27 @@ namespace RePlays {
         }
 
         private async void CoreWebView2InitializationCompleted(object sender, CoreWebView2InitializationCompletedEventArgs e) {
+            // whoever waits for it is told why
+            if (!e.IsSuccess) return;
             await webView2.CoreWebView2.CallDevToolsProtocolMethodAsync("Security.setIgnoreCertificateErrors", "{\"ignore\": true}");
             webView2.CoreWebView2.Settings.UserAgent = "RePlays/WebView";
             webView2.CoreWebView2.Settings.IsStatusBarEnabled = false;
             webView2.CoreWebView2.Settings.IsWebMessageEnabled = true;
             webView2.CoreWebView2.PermissionRequested += CoreWebView2PermissionRequested;
+            webView2.CoreWebView2.NavigationStarting += (_, navigation) => {
+                if (IsInterface(navigation.Uri)) return;
+                Logger.WriteLine($"Refused to open a page that is not the interface: {navigation.Uri}");
+                navigation.Cancel = true;
+            };
+            webView2.CoreWebView2.ProcessFailed += (_, failure) => {
+                Logger.WriteLine($"A process of the interface ended: {failure.ProcessFailedKind} {failure.Reason}");
+                // not inside the event: the control cannot be thrown away while it is telling of it
+                if (failure.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke(() => {
+                    DisposeWebView2();
+                    if (WindowState != FormWindowState.Minimized) InitializeWebView2();
+                });
+                else if (failure.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) BeginInvoke(() => webView2?.CoreWebView2?.Reload());
+            };
 #if DEBUG
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("videos.replays.app", GetPlaysFolder(), CoreWebView2HostResourceAccessKind.Allow);
             webView2.CoreWebView2.SetVirtualHostNameToFolderMapping("replays.app", GetSolutionPath() + "/ClientApp/public/", CoreWebView2HostResourceAccessKind.Allow);
@@ -166,9 +197,29 @@ namespace RePlays {
             e.State = CoreWebView2PermissionState.Allow;
         }
 
+        static bool IsInterface(string address) =>
+#if DEBUG
+            InterfaceSource.Allows(address, GetSolutionPath() + "/ClientApp/build/", development: true);
+#else
+            InterfaceSource.Allows(address, GetStartupPath() + "/ClientApp/build/", development: false);
+#endif
+
         bool firstTime = true;
         private async void WebMessageReceivedAsync(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
-            var webMessage = await WebMessage.ReceiveMessage(e.WebMessageAsJson);
+            if (!IsInterface(e.Source)) {
+                Logger.WriteLine($"Refused a message from {e.Source}");
+                return;
+            }
+            WebMessage webMessage;
+            try {
+                webMessage = await WebMessage.ReceiveMessage(e.WebMessageAsJson);
+            }
+            catch (Exception exception) {
+                // one request that fails is not the end of the application, nor of what it is recording
+                Logger.WriteLine("A request of the interface failed: " + exception);
+                return;
+            }
+            if (webMessage == null) return;
             if (!this.Controls.Contains(webView2) && webMessage.message == "Initialize") {
                 this.Controls.Add(webView2);
                 webView2.BringToFront();
@@ -222,17 +273,23 @@ namespace RePlays {
                 listener.Listen(10);
 
                 while (true) {
-                    Socket handler = listener.Accept();
-                    string message = ReceiveMessage(handler);
+                    using Socket handler = listener.Accept();
+                    try {
+                        // whoever connects and says nothing does not keep the others waiting
+                        handler.ReceiveTimeout = 2000;
+                        string message = ReceiveMessage(handler);
 
-                    if (message == "BringToForeground") {
-                        Logger.WriteLine($"Got socket message: {message}");
-                        Instance.Invoke((MethodInvoker)(() => Instance.InitializeWebView2()));
-                        Instance.Invoke((MethodInvoker)(() => Instance.ActivateFormAndRestoreWindowState()));
+                        if (message == "BringToForeground") {
+                            Logger.WriteLine($"Got socket message: {message}");
+                            Instance.Invoke((MethodInvoker)(() => Instance.InitializeWebView2()));
+                            Instance.Invoke((MethodInvoker)(() => Instance.ActivateFormAndRestoreWindowState()));
+                        }
+
+                        handler.Shutdown(SocketShutdown.Both);
                     }
-
-                    handler.Shutdown(SocketShutdown.Both);
-                    handler.Close();
+                    catch (Exception ex) {
+                        Logger.WriteLine($"A connection to the socket server failed: {ex.Message}");
+                    }
                 }
             }
             catch (Exception ex) {
