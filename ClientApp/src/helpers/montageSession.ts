@@ -19,6 +19,8 @@ export interface ProjectRow {
   clips: number;
   totalSec: number;
   state: string; // ok | recovered | unreadable | newer
+  // the media of its first excerpt; not there when it has none, or in an older host
+  cover?: string | null;
 }
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'failed' | 'conflict';
