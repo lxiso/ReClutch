@@ -2,7 +2,7 @@ name: Versão de teste
 # temporary: builds this branch for a test on a PC. The files stay in the run, nothing goes to Releases. Not meant for main
 on:
   push:
-    branches: [claude/teste-tudo-junto]
+    branches: [claude/conferir-beta-3]
 permissions:
   contents: read
 jobs:
