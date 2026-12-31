@@ -1,14 +1,14 @@
-import { useTranslation } from 'react-i18next';
 
 import Player from './pages/Player';
 import VideosPage from './pages/VideosPage';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { HashRouter as Router, Route, Switch } from 'react-router-dom';
 import { Editor, EditorProjects } from './pages/Editor';
 import { postMessage, addEventListener, removeEventListener } from './helpers/messenger';
 import ContextMenu from './components/ContextMenu';
 import { useRef } from 'react';
 import Settings from './pages/Settings';
+import { CorruptedTitle, CorruptedVideos } from './components/CorruptedVideos';
 import Modal from './components/Modal';
 import Starting from './components/Starting';
 import Toast from './components/Toast';
@@ -20,8 +20,6 @@ import { useLibraryChanged } from './helpers/libraryChanged';
 import { acceptVideos, requestVideos } from './helpers/retrieveVideos';
 
 function App() {
-  const { t } = useTranslation();
-
   const [contextMenuItems, setContextMenuItems] = useState<ContextMenuItem[]>();
   const [contextMenuPosition, setContextMenuPosition] = useState<ContextMenuPosition>({
     x: -100,
@@ -32,6 +30,10 @@ function App() {
   const [modalData, setModalData] = useState({});
   const [modalOpen, setModalOpen] = useState(false);
   const [modalConfirm, setModalConfirm] = useState(() => () => {});
+  // what a dialog does goes with it, answered or not: the next one, if it brings nothing of its own, must not do it
+  useEffect(() => {
+    if (!modalOpen) setModalConfirm(() => () => {});
+  }, [modalOpen]);
 
   const [toastList, setToastList] = useState<ModalData[]>([]);
   const [recording, setRecording] = useState<Recording | null>(null);
@@ -44,16 +46,17 @@ function App() {
   // @ts-ignore
   const [clips, setClips] = useState<Video[]>(null);
   const [clipTotal, setClipTotal] = useState(0);
-  const [clipScroll, setClipScroll] = useState(0);
   // @ts-ignore
   const [sessions, setSessions] = useState<Video[]>(null);
   const [sessionTotal, setSessionTotal] = useState(0);
-  const [sessionScroll, setSessionScroll] = useState(0);
   // screenshots of the library: only shown once there is one, since taking them is an experimental feature
   // @ts-ignore
   const [screenshots, setScreenshots] = useState<Video[]>(null);
   const [screenshotTotal, setScreenshotTotal] = useState(0);
-  const [screenshotScroll, setScreenshotScroll] = useState(0);
+  // where each list was left. Not state: it changes with every step of the scroll, and nothing is drawn from it
+  const sessionScroll = useRef(0);
+  const clipScroll = useRef(0);
+  const screenshotScroll = useRef(0);
   const [userSettings, setUserSettings] = useState<UserSettings>();
   // the probes and pictures the library makes behind the lists; when it has made something the lists are asked for again
   const probe = useLibraryProbe({ game, sortBy });
@@ -102,7 +105,9 @@ function App() {
     let message = eventData.message;
     let data = JSON.parse(eventData.data);
 
-    if (data && data.title !== 'Downloading') console.log(message, data);
+    // the console keeps what it is given while the window is open: the name alone, since the lists are megabytes each and the
+    // settings carry the passwords and the keys of the uploads. Not the clock of the recording, which comes all the time
+    if (data && data.title !== 'Downloading' && data.id !== 'Recording') console.log(message);
 
     switch (message) {
       case 'RetrieveVideos':
@@ -130,27 +135,8 @@ function App() {
         if (data.corrupted.length !== 0 && corruptedKey !== shownCorrupted.current) {
           shownCorrupted.current = corruptedKey;
           setModalData({
-            title: t('componentCorruptedVideoItem01').replace('$n', data.corrupted.length),
-            context: (
-              <>
-                <h1 className='pb-2'>{t('componentCorruptedVideoItem02')}</h1>
-                <div className='max-h-16 overflow-y-auto'>
-                  {data.corrupted.map((video: Video) => (
-                    <div
-                      className='font-semibold cursor-pointer hover:underline'
-                      key={`${video.game}/${video.fileName}`}
-                      onClick={() => {
-                        postMessage('ShowInFolder', {
-                          filePath: `${video.game}/${video.fileName}`,
-                        });
-                      }}
-                    >
-                      {video.game}/{video.fileName}
-                    </div>
-                  ))}
-                </div>
-              </>
-            ),
+            title: <CorruptedTitle count={data.corrupted.length} />,
+            context: <CorruptedVideos videos={data.corrupted} />,
           });
           setModalConfirm(() => () => {});
           setModalOpen(true);
@@ -203,8 +189,10 @@ function App() {
         });
         break;
       case 'UserSettings':
-        //@ts-ignore
-        document.activeElement.blur();
+        // a shortcut that was just pressed is taken: its button stops waiting for keys. Any other field keeps the focus, as these
+        // settings also arrive by themselves while somebody types
+        if (document.activeElement instanceof HTMLElement && document.activeElement.hasAttribute('data-key-capture'))
+          document.activeElement.blur();
         setUserSettings(data);
         localStorage.setItem('availableRateControls', data.captureSettings.rateControlCache);
         localStorage.setItem(
@@ -284,37 +272,40 @@ function App() {
     };
   }, [recentLinksMenuOpen]);
 
+  // the same objects while what they hold is the same: what reads them is not drawn again with every toast and every second of
+  // a recording
+  const modalContext = useMemo<ModalOptions>(
+    () => ({
+      setData: setModalData,
+      setOpen: setModalOpen,
+      isOpen: modalOpen,
+      setConfirm: (confirm) => setModalConfirm(() => confirm),
+    }),
+    [modalOpen],
+  );
+  const contextMenuContext = useMemo<ContextMenuOptions>(
+    () => ({
+      setItems: setContextMenuItems,
+      setPosition: (position) => {
+        setTimeout(() => {
+          contextMenuFocusEle.current!.focus();
+          setContextMenuPosition(position);
+        }, 1);
+      },
+    }),
+    [],
+  );
+  const playerVideos = useMemo(
+    () => (sessions != null ? sessions.concat(clips) : []),
+    [sessions, clips],
+  );
+
   if (!userSettings) return <Starting />;
 
   return (
     <Router>
-      <ModalContext.Provider
-        value={{
-          setData: (data) => {
-            setModalData(data);
-          },
-          setOpen: (open) => {
-            setModalOpen(open);
-          },
-          isOpen: modalOpen,
-          setConfirm: (confirm) => {
-            setModalConfirm(() => confirm);
-          },
-        }}
-      >
-        <ContextMenuContext.Provider
-          value={{
-            setItems: (items) => {
-              setContextMenuItems(items);
-            },
-            setPosition: (position) => {
-              setTimeout(() => {
-                contextMenuFocusEle.current!.focus();
-                setContextMenuPosition(position);
-              }, 1);
-            },
-          }}
-        >
+      <ModalContext.Provider value={modalContext}>
+        <ContextMenuContext.Provider value={contextMenuContext}>
           <div className={dark ? 'dark' : ''}>
             <Modal
               modalData={modalData}
@@ -323,12 +314,13 @@ function App() {
               onConfirm={modalConfirm}
             />
             <div className='relative flex h-screen flex-col bg-ground text-ink'>
-              <div className='absolute inline-block text-left dropdown' style={{ zIndex: 9999 }}>
-                <input tabIndex={-1} ref={contextMenuFocusEle} className='w-0' />
-                <div className='absolute -top-1/3 opacity-0 invisible dropdown-menu transition-all duration-300 transform scale-95'>
-                  <ContextMenu items={contextMenuItems} position={contextMenuPosition} />
-                </div>
-              </div>
+              <input
+                tabIndex={-1}
+                aria-hidden
+                ref={contextMenuFocusEle}
+                className='pointer-events-none absolute w-0 opacity-0'
+              />
+              <ContextMenu items={contextMenuItems} position={contextMenuPosition} />
 
               <TopBar
                 recording={recording}
@@ -369,8 +361,7 @@ function App() {
                       sortBy={sortBy}
                       videos={sessions}
                       size={sessionTotal}
-                      scrollPos={sessionScroll}
-                      setScrollPos={setSessionScroll}
+                      scroll={sessionScroll}
                     />
                   </Route>
                   <Route exact path='/clips'>
@@ -388,8 +379,7 @@ function App() {
                       sortBy={sortBy}
                       videos={clips}
                       size={clipTotal}
-                      scrollPos={clipScroll}
-                      setScrollPos={setClipScroll}
+                      scroll={clipScroll}
                     />
                   </Route>
                   <Route exact path='/screenshots'>
@@ -407,8 +397,7 @@ function App() {
                       sortBy={sortBy}
                       videos={screenshots}
                       size={screenshotTotal}
-                      scrollPos={screenshotScroll}
-                      setScrollPos={setScreenshotScroll}
+                      scroll={screenshotScroll}
                     />
                   </Route>
                   {/* <Route exact path="/uploads">  <VideosPage key={"Uploads"} videoType={"Uploads"} gameList={gameList} game={game} sortBy={sortBy} videos={clips} size={clipTotal}/></Route> */}
@@ -427,7 +416,7 @@ function App() {
                     )}
                   />
                   <Route exact path='/player/:game/:video/:videoType'>
-                    <Player videos={sessions != null ? sessions.concat(clips) : []} />
+                    <Player videos={playerVideos} />
                   </Route>
                 </Switch>
               </main>

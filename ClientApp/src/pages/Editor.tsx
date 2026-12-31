@@ -15,10 +15,10 @@ import {
 } from '../helpers/montage';
 import { MAX_FADE_SEC, MAX_TITLE_LENGTH, MAX_VOLUME, TITLE_PLACES, setClip, setShape, titleIsOver } from '../helpers/montage';
 import {
-  createProject, editProject, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
+  createProject, editProject, endEdit, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
 } from '../helpers/montageSession';
 import type { AudioStream } from '../helpers/libraryStreams';
-import { usePlayback } from '../helpers/montagePlayback';
+import { PlaybackClock, useClock, usePlayback } from '../helpers/montagePlayback';
 import { useMusicPlayback } from '../helpers/montageMusic';
 import { titleImage, useTitleCanvas } from '../helpers/montageTitle';
 import { gameLabel } from '../helpers/libraryImport';
@@ -39,9 +39,10 @@ export const EditorProjects: React.FC = () => {
   const modal = useContext(ModalContext);
   const { rows, code, remove } = useProjects();
   const [failed, setFailed] = useState<string | null>(null);
+  const covers = useMediaInfo((rows ?? []).map((row) => row.cover ?? '').filter(Boolean), rows);
 
   const create = () =>
-    createProject(t('editorNewName', { date: new Date().toLocaleDateString() }), [], (id, why) => (id ? history.push(`/editor/${id}`) : setFailed(why)));
+    createProject(t('editorNewName', { date: new Date().toLocaleDateString(i18n.language) }), [], (id, why) => (id ? history.push(`/editor/${id}`) : setFailed(why)));
 
   const askRemove = (id: string, name: string) => {
     modal?.setData({ title: t('editorDelete'), context: t('editorDeleteAsk', { name }), icon: 'question', cancel: true });
@@ -49,30 +50,60 @@ export const EditorProjects: React.FC = () => {
     modal?.setOpen(true);
   };
 
+  const empty = rows?.length === 0 && !code;
+  const newProject = (
+    <button type='button' className='btn btn-accent' onClick={create}>
+      <Icon name='plus' size={18} />
+      {t('editorNew')}
+    </button>
+  );
+
   return (
     <div className='flex h-full flex-col gap-4 text-base font-normal'>
-      <div className='flex items-center justify-between'>
+      <div className='flex min-h-[2.25rem] items-center justify-between'>
         <h1 className='page-title'>{t('menuItemEditor')}</h1>
-        <button type='button' className='btn btn-accent' onClick={create}>
-          <Icon name='plus' size={18} />
-          {t('editorNew')}
-        </button>
+        {!empty && newProject}
       </div>
       {(failed || code) && <div role='alert' className='rounded-lg border border-danger px-3 py-2 text-sm'>{t(montageErrorKey(failed ?? code))}</div>}
-      {rows?.length === 0 && !code && <p className='max-w-prose text-sm text-muted'>{t('editorEmpty')}</p>}
+      {empty && (
+        <div className='flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-8 pb-10 text-center'>
+          <div className='my-auto flex max-w-md flex-col items-center gap-2'>
+            {/* three excerpts, one after the other */}
+            <svg aria-hidden width='132' height='44' viewBox='0 0 132 44' fill='none' strokeWidth='2' className='mb-3 text-line'>
+              <rect x='1' y='1' width='38' height='42' rx='6' stroke='currentColor' />
+              <rect x='45' y='1' width='54' height='42' rx='6' stroke='rgb(var(--accent))' />
+              <rect x='105' y='1' width='26' height='42' rx='6' stroke='currentColor' />
+            </svg>
+            <h2 className='text-xl font-semibold'>{t('editorEmptyTitle')}</h2>
+            <p className='text-sm leading-6 text-muted'>{t('editorEmpty')}</p>
+            <div className='mt-3 flex flex-wrap justify-center gap-2'>
+              {newProject}
+              <button type='button' className='btn' onClick={() => history.push('/')}>
+                {t('editorEmptyLibrary')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <ul className='flex min-h-0 flex-col gap-2 overflow-y-auto'>
         {rows?.map((row) => {
           const readable = row.state === 'ok' || row.state === 'recovered';
           const name = row.name || t('editorUnnamed');
+          const cover = row.cover ? covers?.get(row.cover) : undefined;
           return (
             <li key={row.id} className='flex flex-none items-center rounded-lg bg-panel pr-2'>
-              <button type='button' className='min-w-0 flex-1 rounded-lg px-4 py-3 text-left hover:bg-raised disabled:pointer-events-none' disabled={!readable} onClick={() => history.push(`/editor/${row.id}`)}>
-                <div className={`truncate font-semibold ${readable ? '' : 'text-muted'}`}>{name}</div>
-                <div className='text-[13px] text-muted'>
-                  {readable
-                    ? [t('editorClipCount', { count: row.clips }), clock(row.totalSec), row.updatedAt && new Date(row.updatedAt).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ')
-                    : t(row.state === 'newer' ? 'editorError_newer_version' : 'editorUnreadable')}
-                </div>
+              <button type='button' className='flex min-w-0 flex-1 items-center gap-4 rounded-lg p-2 text-left hover:bg-raised disabled:pointer-events-none' disabled={!readable} onClick={() => history.push(`/editor/${row.id}`)}>
+                <span className='relative flex aspect-video w-28 flex-none items-center justify-center overflow-hidden rounded-md bg-pressed text-muted'>
+                  {cover ? <img alt='' className='absolute inset-0 h-full w-full object-cover' src={pictureAddress(cover)} /> : <Icon name='cut' />}
+                </span>
+                <span className='min-w-0'>
+                  <span className={`block truncate font-semibold ${readable ? '' : 'text-muted'}`}>{name}</span>
+                  <span className='block text-[13px] text-muted'>
+                    {readable
+                      ? [t('editorClipCount', { count: row.clips }), clock(row.totalSec), row.updatedAt && new Date(row.updatedAt).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ')
+                      : t(row.state === 'newer' ? 'editorError_newer_version' : 'editorUnreadable')}
+                  </span>
+                </span>
               </button>
               <IconButton icon='trash' label={`${t('editorDelete')}: ${name}`} className='ml-2 text-muted' onClick={() => askRemove(row.id, name)} />
             </li>
@@ -84,6 +115,10 @@ export const EditorProjects: React.FC = () => {
 };
 
 // ---- the editor of one project
+
+const Position: React.FC<{ clock: PlaybackClock; total: number }> = ({ clock: playback, total }) => (
+  <span>{`${useClock(playback, (now) => clock(now.position(), true))} / ${clock(total, true)}`}</span>
+);
 
 export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const { t } = useTranslation();
@@ -121,6 +156,9 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const title = doc?.title ?? null;
   const titleCanvas = useTitleCanvas(title, doc?.height ?? 1080, doc?.vertical ?? false);
   const selected = clips[preview.index];
+  // told from the moment of the preview, which moves on its own: the page is drawn again when one of these changes
+  const titleShown = useClock(preview.clock, (now) => title !== null && titleIsOver(title, now.position()));
+  const canSplit = useClock(preview.clock, (now) => !!selected && splitClip(clips, selected.key, now.at()) !== clips);
   const durationOf = (clip: MontageClip) => media?.get(clip.mediaId)?.durationSec ?? 0;
   const missing = media ? clips.filter((c) => !there(c)).length : 0;
   const nameOf = (clip: MontageClip) => {
@@ -149,10 +187,15 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingShow]);
 
-  const add = (item: LibraryItem) => {
-    const clip = makeClip(item.id, item.durationSec ?? 0, doc?.vertical);
-    if (clip) edit((list) => addClips(list, [clip]));
-  };
+  const vertical = doc?.vertical;
+  const add = useCallback(
+    (item: LibraryItem) => {
+      const clip = makeClip(item.id, item.durationSec ?? 0, vertical);
+      if (clip) editProject(id, (d) => ({ clips: addClips(d.clips, [clip]) }));
+    },
+    [id, vertical],
+  );
+  const closePicker = useCallback(() => setPicking(false), []);
 
   // the host exports what it has kept: what is not saved yet is saved first
   useEffect(() => {
@@ -172,15 +215,39 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
       const key = e.key.toLowerCase();
       if (command && key === 'z' && !e.shiftKey) undoProject(id);
       else if (command && (key === 'y' || (key === 'z' && e.shiftKey))) redoProject(id);
-      else if (key === 'delete' && selected) edit((list) => removeClip(list, selected.key));
+      else if (key === 'delete' && selected) {
+        // held down it would take the excerpts that come after, one by one
+        if (!e.repeat) edit((list) => removeClip(list, selected.key));
+      }
       else if (key === ' ' && !target?.closest?.('button')) preview.toggle();
+      else if (command || e.altKey) return;
+      else if (key === 's') {
+        // held down it would cut again at the same place
+        if (selected && !e.repeat) edit((list) => splitClip(list, selected.key, preview.clock.at()));
+      }
+      // the arrows of a slider are its own
+      else if (target?.closest?.('input')) return;
+      else if (key === 'arrowleft' || key === 'arrowright') preview.seek(Math.max(0, Math.min(preview.total, preview.clock.position() + (key === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 5 : 1))));
+      else if (key === 'home') preview.seek(0);
+      else if (key === 'end') preview.seek(preview.total);
       else return;
       e.preventDefault();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
       // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, preview.toggle, selected?.key]);
+  }, [id, preview.toggle, preview.seek, preview.total, selected?.key]);
+
+  // a control was let go: what it changes next is undone apart. A text is one edit until it is left
+  useEffect(() => {
+    const letGo = (e: Event) => {
+      if (e.type === 'keyup' && (e.target as HTMLInputElement | null)?.type === 'text') return;
+      endEdit(id);
+    };
+    const events = ['pointerup', 'pointercancel', 'keyup', 'focusout'];
+    events.forEach((name) => window.addEventListener(name, letGo));
+    return () => events.forEach((name) => window.removeEventListener(name, letGo));
+  }, [id]);
 
   if (!project || project.status === 'loading') return <div role='status'>{t('editorLoading')}</div>;
   if (project.status === 'failed' || !doc) {
@@ -202,7 +269,9 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const canEdit = !!selected && there(selected);
   const last = preview.index === clips.length - 1;
   const alert = 'flex items-center gap-3 text-[13px] text-danger';
+  const failed = clips.find((c) => c.key === preview.failed);
   const notices = [
+    failed && <div key='play' role='alert' className={alert}>{t('editorPlayFailed', { file: media?.get(failed.mediaId)?.fileName ?? nameOf(failed) })}</div>,
     project.recovered && <div key='recovered' role='status' className='text-[13px]'>{t('editorRecovered')}</div>,
     project.save === 'failed' && (
       <div key='failed' role='alert' className={alert}>
@@ -228,7 +297,11 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
 
   // from edge to edge under the top bar. In a narrow window the panels go below the timeline and the page scrolls
   return (
-    <div className='absolute inset-x-0 bottom-0 top-14 flex flex-col overflow-y-auto text-sm font-normal md:overflow-hidden'>
+    <div
+      className='absolute inset-x-0 bottom-0 top-14 flex flex-col overflow-y-auto text-sm font-normal md:overflow-hidden'
+      // a button clicked with the mouse gives the focus back: the space after it plays, it does not press the button again
+      onClick={(e) => e.detail > 0 && (e.target as Element).closest('button')?.blur()}
+    >
       <div className='flex flex-none flex-wrap items-center gap-x-1 gap-y-2 px-2 py-2 sm:pr-5'>
         <IconButton icon='back' label={t('editorBack')} onClick={() => history.push('/editor')} />
         <input
@@ -280,7 +353,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           full={locked || clips.length >= MAX_CLIPS}
           refreshKey={revision}
           onPick={add}
-          onClose={() => setPicking(false)}
+          onClose={closePicker}
         />
 
         <div className='order-1 flex h-[50vh] min-w-0 flex-none flex-col gap-1 bg-black/90 p-3 text-white md:order-none md:h-auto md:flex-1'>
@@ -290,7 +363,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
               {preview.videos.map((ref, i) => (
                 <video key={i} ref={ref} data-testid={`preview-${i}`} preload='auto' playsInline className={`absolute inset-0 h-full w-full bg-black ${preview.slot === i && canEdit ? '' : 'invisible'}`} />
               ))}
-              {title && <canvas ref={titleCanvas} data-testid='title' className={`pointer-events-none absolute inset-0 z-10 h-full w-full ${titleIsOver(title, preview.position) ? '' : 'invisible'}`} />}
+              {title && <canvas ref={titleCanvas} data-testid='title' className={`pointer-events-none absolute inset-0 z-10 h-full w-full ${titleShown ? '' : 'invisible'}`} />}
             </div>
             {(!selected || (media && !there(selected))) && (
               <div className='absolute inset-0 flex items-center justify-center text-sm text-white/70'>{t(selected ? 'editorClipMissing' : 'editorNoClips')}</div>
@@ -298,7 +371,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           </div>
           <div className='flex flex-none items-center justify-center gap-2'>
             <IconButton icon={preview.playing ? 'pause' : 'play'} label={t(preview.playing ? 'editorPause' : 'editorPlay')} className='hover:!bg-white/15' disabled={clips.length === 0} onClick={preview.toggle} />
-            <span>{`${clock(preview.position, true)} / ${clock(preview.total, true)}`}</span>
+            <Position clock={preview.clock} total={preview.total} />
             <span className='ml-2'>
               <Icon name='volume' />
             </span>
@@ -399,7 +472,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
 
       <section aria-label={t('editorTimeline')} className='order-2 flex flex-none flex-col gap-1 border-t px-4 pb-3 pt-2 md:order-none'>
         <div className='flex flex-wrap items-center'>
-          <button type='button' className='btn btn-quiet px-2' disabled={!selected || locked || splitClip(clips, selected.key, preview.at) === clips} onClick={() => edit((list) => splitClip(list, selected.key, preview.at))}>
+          <button type='button' title={`${t('editorSplit')} (S)`} className='btn btn-quiet px-2' disabled={!canSplit || locked} onClick={() => edit((list) => splitClip(list, selected.key, preview.clock.at()))}>
             <Icon name='split' />
             {t('editorSplit')}
           </button>
@@ -429,7 +502,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
         <MontageTimeline
           clips={clips}
           selected={selected?.key}
-          position={preview.position}
+          clock={preview.clock}
           playing={preview.playing}
           zoom={ZOOMS[zoom]}
           locked={locked}

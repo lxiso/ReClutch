@@ -158,8 +158,10 @@ declare global {
     setConfirm: (confirm: () => any) => any;
   }
   interface ModalData {
+    /** room for two columns */
+    wide?: boolean;
     id?: string | 'none';
-    title?: string | 'Title';
+    title?: React.ReactNode;
     context?: string | any;
     icon?: ModalIcon | 'none';
     progress?: number | 0;

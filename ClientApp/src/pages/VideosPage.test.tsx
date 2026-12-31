@@ -24,8 +24,9 @@ vi.mock('react-virtuoso', () => ({
     </div>
   ),
 }));
+const drawn: string[] = [];
 vi.mock('../components/Card', () => ({
-  default: (p: any) => (
+  default: (p: any) => (drawn.push(p.video), (
     <label>
       <input type='checkbox' aria-label={`select ${p.game}/${p.video}`} checked={!!p.checked} onChange={p.onChange} />
       {p.game}/{p.video}
@@ -35,7 +36,7 @@ vi.mock('../components/Card', () => ({
         </button>
       )}
     </label>
-  ),
+  )),
 }));
 vi.mock('../components/ScreenshotCard', () => ({ default: () => null }));
 vi.mock('../integrations/league', () => ({ fetchAndUpdateLatestLeagueVersionIfNeeded: () => {} }));
@@ -65,7 +66,7 @@ const answer = (requestId: string, items: any[], years: any = {}) => {
 const lastQuery = () => posted.filter((p) => p.message === 'LibraryQuery' && /^q/.test(p.data.requestId)).at(-1)!.data;
 
 const page = (videos: Video[]) => (
-  <VideosPage videoType='Sessions' gameList={['G']} game='All Games' sortBy='Latest' videos={videos} size={0} scrollPos={0} setScrollPos={() => {}} />
+  <VideosPage videoType='Sessions' gameList={['G']} game='All Games' sortBy='Latest' videos={videos} size={0} scroll={{ current: 0 }} />
 );
 
 beforeEach(() => {
@@ -106,6 +107,21 @@ describe('the videos page', () => {
     expect(screen.getByLabelText('select G/c-ses.mp4')).toBeChecked();
     expect(screen.getByLabelText('select G/a-ses.mp4')).not.toBeChecked();
     expect(screen.getByLabelText('select G/new-ses.mp4')).not.toBeChecked();
+  });
+
+  it('draws again only the card that changed, and none when the list scrolls', () => {
+    const scroll = { current: 0 };
+    const { container } = render(
+      <VideosPage videoType='Sessions' gameList={['G']} game='All Games' sortBy='Latest' videos={[A, B, C]} size={0} scroll={scroll} />,
+    );
+    drawn.length = 0;
+    const list = container.querySelector('.px-8.overflow-y-auto')!;
+    list.scrollTop = 300;
+    fireEvent.scroll(list);
+    expect(scroll.current).toBe(300);
+    expect(drawn).toEqual([]);
+    fireEvent.click(screen.getByLabelText('select G/b-ses.mp4'));
+    expect(new Set(drawn)).toEqual(new Set(['b-ses.mp4']));
   });
 
   it('sends to the trash by id what is selected, wherever it is in the list now', () => {
@@ -372,7 +388,7 @@ describe('the videos page', () => {
 
 describe("the background work of the library", () => {
   const withProbe = (probe?: { pending: number; paused: boolean }, videos: Video[] = [A]) => (
-    <VideosPage videoType="Sessions" gameList={["G"]} game="All Games" sortBy="Latest" videos={videos} size={0} scrollPos={0} setScrollPos={() => {}} probe={probe} />
+    <VideosPage videoType="Sessions" gameList={["G"]} game="All Games" sortBy="Latest" videos={videos} size={0} scroll={{ current: 0 }} probe={probe} />
   );
 
   it("says how much is left while the list is already shown, and that it waits for a recording", () => {
@@ -419,7 +435,7 @@ describe('the games at the side', () => {
   const names = () => side().getAllByRole('button').map((b) => b.getAttribute('title'));
 
   it('lists the ones this tab has, the one with most first, counted whatever is being looked at', () => {
-    render(<VideosPage videoType='Sessions' gameList={['A', 'B', 'Only clips']} game='B' sortBy='Oldest' videos={[]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+    render(<VideosPage videoType='Sessions' gameList={['A', 'B', 'Only clips']} game='B' sortBy='Oldest' videos={[]} size={0} scroll={{ current: 0 }} />);
     const asked = answerGames({ A: 2, B: 5 }, 7);
     expect(asked.games).toBeUndefined();
     expect(asked.kinds).toEqual(['Session']);
@@ -429,7 +445,7 @@ describe('the games at the side', () => {
   });
 
   it('asks for the lists of a game with one click, in the order chosen', () => {
-    render(<VideosPage videoType='Sessions' gameList={['A', 'B']} game='All Games' sortBy='Oldest' videos={[A]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+    render(<VideosPage videoType='Sessions' gameList={['A', 'B']} game='All Games' sortBy='Oldest' videos={[A]} size={0} scroll={{ current: 0 }} />);
     fireEvent.click(side().getByTitle('A'));
     expect(posted.filter((p) => p.message === 'RetrieveVideos').at(-1)!.data).toMatchObject({ game: 'A', sortBy: 'Oldest' });
     fireEvent.change(screen.getByLabelText('librarySort'), { target: { value: 'Largest' } });

@@ -73,6 +73,7 @@ namespace RePlays.Services {
                     reloading = false;
                 }
             }
+            KeybindService.RefreshHook();
         }
 
         private static Dictionary<string, (string[] Keys, bool Disabled)> SavedFixed(SettingsService.SettingsJson s) =>

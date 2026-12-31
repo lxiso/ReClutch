@@ -629,11 +629,23 @@ namespace RePlays.Tests {
             Assert.Contains("disk is on fire", notice.Message);
         }
 
-        [Theory]
-        [InlineData(0, 30)]
-        [InlineData(1000, 0)]
-        public async Task AFinishedFileThatIsUnusableIsDeletedAndNeverPublished(long size, double duration) {
-            var host = new FakeHost { InspectResult = new ClipFileInfo(true, size, duration) };
+        // a slow disk can stop for longer than the wait: what does not play now may be whole in a moment
+        [Fact]
+        public async Task AFileThatDoesNotPlayIsLeftInPlaceAndNeverPublished() {
+            var host = new FakeHost { InspectResult = new ClipFileInfo(true, 1000, 0) };
+            var c = new HighlightCoordinator(host);
+            Kill(c, host, 600, 1);
+
+            await At(c, host, 620);
+
+            Assert.Empty(host.Published);
+            Assert.Empty(host.Deleted);
+            Assert.Contains("left in place", Assert.Single(host.Notices).Message);
+        }
+
+        [Fact]
+        public async Task AnEmptyFileIsDeletedAndNeverPublished() {
+            var host = new FakeHost { InspectResult = new ClipFileInfo(true, 0, 30) };
             var c = new HighlightCoordinator(host);
             Kill(c, host, 600, 1);
 
@@ -998,6 +1010,29 @@ namespace RePlays.Tests {
             d.OnProbe = () => d.State = new FileSnapshot(false, 0);
             var info = await d.Run();
             Assert.False(info.Exists);
+        }
+
+        // the writer stopped for a moment, and went on while the file was being read
+        [Fact]
+        public async Task AFileThatGrowsWhileItIsProbedIsWaitedForAgain() {
+            var d = new Disk { State = new FileSnapshot(true, 100), Duration = 0 };
+            int probes = 0;
+            d.OnProbe = () => {
+                if (++probes == 1) d.State = new FileSnapshot(true, 5000);
+                else d.Duration = 30;
+            };
+            var info = await d.Run();
+            Assert.Equal(2, probes);
+            Assert.Equal(new ClipFileInfo(true, 5000, 30, true), info);
+        }
+
+        // a pause of the writer is not enough to call the file settled
+        [Fact]
+        public async Task AFileThatDoesNotPlayYetIsReadAgainBeforeItIsGivenUp() {
+            var d = new Disk { State = new FileSnapshot(true, 100), Duration = 0 };
+            d.Changes.Add((1500, new FileSnapshot(true, 9000)));
+            d.OnProbe = () => { if (d.State.Size == 9000) d.Duration = 30; };
+            Assert.Equal(new ClipFileInfo(true, 9000, 30, true), await d.Run());
         }
 
         [Fact]

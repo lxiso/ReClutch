@@ -27,7 +27,10 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
   const icon = modalData.icon;
   const progress = modalData.progress;
   const progressMax = modalData.progressMax;
-  const cancel = modalData.cancel;
+  // it asks something; otherwise there is nothing to confirm, only a notice to close
+  const asks = icon === 'question' || icon === 'update' || modalData.cancel === true;
+  // the work goes on: there is nothing to answer yet
+  const waiting = title === 'Downloading';
 
   return (
     <Transition.Root show={open} as={Fragment}>
@@ -36,7 +39,8 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
         as='div'
         style={{ zIndex: 99999 }}
         className='fixed inset-0 overflow-y-auto'
-        onClose={() => null}
+        // Escape or a click outside: the same as Cancel, never as Confirm
+        onClose={() => !waiting && setOpen(false)}
       >
         <div className='flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0'>
           <Transition.Child
@@ -64,7 +68,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
             leaveFrom='opacity-100 translate-y-0 sm:scale-100'
             leaveTo='opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95'
           >
-            <div className='inline-block align-bottom bg-panel border border-line rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full'>
+            <div className={`inline-block align-bottom bg-panel border border-line rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:w-full ${modalData.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`}>
               <div className='px-4 pt-5 pb-4 sm:p-6 sm:pb-4'>
                 <div className='sm:flex sm:items-start'>
                   {icon !== 'none' && icon !== undefined && (
@@ -172,7 +176,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                 </div>
               </div>
               <div className='px-4 pb-5 pt-1 sm:px-6 sm:flex sm:flex-row-reverse'>
-                {title !== 'Downloading' && (
+                {!waiting && (
                   <button
                     type='button'
                     className='btn btn-accent w-full sm:ml-3 sm:w-auto'
@@ -181,10 +185,10 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                       if (onConfirm !== undefined) onConfirm();
                     }}
                   >
-                    {t('componentModalItem01')}
+                    {t(asks ? 'componentModalItem01' : 'modalClose')}
                   </button>
                 )}
-                {(icon === 'question' || icon === 'update' || cancel) && (
+                {asks && (
                   <button
                     type='button'
                     className='btn mt-3 w-full sm:mt-0 sm:ml-3 sm:w-auto'

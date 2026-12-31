@@ -128,14 +128,17 @@ namespace RePlays {
             SettingsService.LoadSettings();
             Texts.Language = () => SettingsService.Settings.generalSettings.language;
             Updater.ApplyBuildChannel();
-            SettingsService.UpdateGpuManufacturer();
             SettingsService.SaveSettings();
-            StorageService.ManageStorage();
+            // asking the system for the video card and going through the recordings can take a while, and the window waits for neither
+            System.Threading.Tasks.Task.Run(() => {
+                SettingsService.UpdateGpuManufacturer();
+                StorageService.ManageStorage();
+            });
             // the folders outside the library: scanned in the background, one thing at a time, and not while recording
             StartLibraryWatch();
             KeybindService.Start();
             PurgeTempVideos();
-            PurgeStaging();
+            RecoverStagedReplays();
             Updater.RemoveSquirrelLeftovers();
             Updater.CheckForUpdates();
 
@@ -159,10 +162,14 @@ namespace RePlays {
 #if WINDOWS
             ScreenSize.UpdateMaximumScreenResolution();
 
+            // without it an error in the window opens a dialog over the game that offers to close the application
+            Application.ThreadException += (_, error) => Logger.WriteLine("Error in the window: " + error.Exception);
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new WindowsInterface());
+            // the window is gone, so nothing of the recorder can be waiting for this thread
+            System.Threading.Tasks.Task.Run(RecordingService.EndBeforeExitAsync).Wait();
             (Process.GetCurrentProcess()).Kill(); // this is not a clean exit, need to look into why we can't cleanly exit
 #else
             Directory.SetCurrentDirectory(AppContext.BaseDirectory); //Necessary for libobs in debug(?)

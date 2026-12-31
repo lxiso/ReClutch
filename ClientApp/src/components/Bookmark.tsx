@@ -1,4 +1,5 @@
 import { forwardRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { BookmarkType } from '../helpers/bookmarkType';
 import { Mark } from './MatchLine';
 
@@ -33,11 +34,12 @@ export const Bookmark = forwardRef<HTMLDivElement, Props>(
     },
     ref,
   ) => {
-    const said = label || name || (auto ? 'Auto' : 'Marker');
+    const { t } = useTranslation();
+    const said = label || name || t('playerItem09');
     return (
       <div
         ref={ref}
-        title={auto ? `${said} (Auto)` : said}
+        title={auto ? `${said} (${t('markerAuto')})` : said}
         data-index={id}
         data-bookmark-id={id}
         role='button'

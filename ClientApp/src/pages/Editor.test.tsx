@@ -145,6 +145,36 @@ describe('the editor', () => {
     expect(button('editorUndo').disabled).toBe(true);
   });
 
+  it.each(['pointerUp', 'keyUp'] as const)('undoes two adjustments of the same control one by one (%s)', (letGo) => {
+    open();
+    const volume = () => (screen.getByRole('slider', { name: 'editorSound' }) as HTMLInputElement).value;
+    slide('editorSound', '0.9');
+    slide('editorSound', '0.8');
+    fireEvent[letGo](screen.getByRole('slider', { name: 'editorSound' }));
+    slide('editorSound', '0.5');
+    fireEvent.click(button('editorUndo'));
+    expect(volume()).toBe('0.8');
+    fireEvent.click(button('editorUndo'));
+    expect(volume()).toBe('1');
+  });
+
+  it('a text is undone whole, until the field is left', () => {
+    open();
+    const field = screen.getByRole('textbox', { name: 'editorTitle' }) as HTMLInputElement;
+    const type = (value: string) => {
+      fireEvent.change(field, { target: { value } });
+      fireEvent.keyUp(field, { key: 'x' });
+    };
+    type('a');
+    type('ab');
+    fireEvent.focusOut(field);
+    type('abc');
+    fireEvent.click(button('editorUndo'));
+    expect(field.value).toBe('ab');
+    fireEvent.click(button('editorUndo'));
+    expect(field.value).toBe('');
+  });
+
   it('takes a typed time when it is confirmed', () => {
     open();
     const box = screen.getByRole('spinbutton', { name: 'editorEnd (s)' });
@@ -198,6 +228,46 @@ describe('the editor', () => {
     draw();
     expect([visible(), fake(video(0)).paused, video(1).currentTime, video(1).volume, video(1).style.opacity]).toEqual([1, true, 6, 0.5, '']);
     expect((screen.getByRole('slider', { name: 'editorPosition' }) as HTMLInputElement).value).toBe('10');
+  });
+
+  const refuse = (name: string) =>
+    vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.reject(new DOMException('', name)));
+
+  it('stops and names the file that cannot be played, and tries it again on the next play', async () => {
+    open();
+    refuse('NotSupportedError');
+    await act(async () => void fireEvent.click(button('editorPlay')));
+    expect(button('editorPlay')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('editorPlayFailed{"file":"a-ses.mp4"}');
+    vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    await act(async () => void fireEvent.click(button('editorPlay')));
+    expect(button('editorPause')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a play that was only interrupted is not a failure', async () => {
+    open();
+    refuse('AbortError');
+    await act(async () => void fireEvent.click(button('editorPlay')));
+    expect(button('editorPause')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('stops when a file breaks while it plays, or when the one it dissolves into does', () => {
+    open({ clips: [{ mediaId: A, start: 0, end: 10, fade: 1 }, { mediaId: B, start: 5, end: 9 }] });
+    const broken = (i: number) => Object.defineProperty(video(i), 'error', { configurable: true, value: { code: 3 } });
+    fireEvent.click(button('editorPlay'));
+    broken(1);
+    fake(video(0)).time = 9.5;
+    draw();
+    expect(screen.getByRole('alert').textContent).toContain('b-ses.mp4');
+    expect([button('editorPlay').disabled, fake(video(0)).paused, fake(video(1)).paused]).toEqual([false, true, true]);
+    slide('editorPosition', '2');
+    fireEvent.click(button('editorPlay'));
+    broken(0);
+    draw();
+    expect(screen.getByRole('alert').textContent).toContain('a-ses.mp4');
+    expect(button('editorPlay')).toBeTruthy();
   });
 
   it('a seek in the middle of a dissolve leaves one picture', () => {
@@ -473,7 +543,40 @@ describe('the editor', () => {
       expect(strip()).toHaveLength(3);
       fireEvent.keyDown(document, { key: 'Delete' });
       expect(strip().map((s) => s.slice(3, 4))).toEqual(['b', 'a']);
+      // the key is still down
+      fireEvent.keyDown(document, { key: 'Delete', repeat: true });
+      expect(strip()).toHaveLength(2);
+      fireEvent.keyDown(document, { key: 'Delete' });
+      expect(strip()).toHaveLength(1);
     });
+  });
+
+  it('moves and splits with the keys, and leaves the arrows to a slider that has the focus', () => {
+    open();
+    const at = () => screen.getByText(/ \/ 0:17\.0$/).textContent!.split(' ')[0];
+    fireEvent.keyDown(document, { key: 's' });
+    expect(strip()).toHaveLength(3);
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    fireEvent.keyDown(document, { key: 'ArrowRight', shiftKey: true });
+    expect(at()).toBe('0:06.0');
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'editorVolume' }), { key: 'ArrowLeft' });
+    expect(at()).toBe('0:05.0');
+    fireEvent.keyDown(document, { key: 's' });
+    expect(strip().map((x) => x.slice(-6))).toEqual(['0:05.0', '0:05.0', '0:02.0', '0:05.0']);
+    fireEvent.keyDown(document, { key: 'Home' });
+    expect(at()).toBe('0:00.0');
+  });
+
+  it('gives the focus back after a click, so that the space plays', () => {
+    open();
+    const copy = button('editorDuplicate');
+    copy.focus();
+    fireEvent.click(copy, { detail: 1 });
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(button('editorPause')).toBeTruthy();
+    expect(strip()).toHaveLength(4);
   });
 
   it('the volume of the preview is not of the project, and is kept', () => {
@@ -497,13 +600,28 @@ describe('the list of projects', () => {
         <EditorProjects />
       </Router>,
     );
-    deliver('Projects', { requestId: last('ProjectList').requestId, ok: true, projects: [{ id: 'p1', name: 'Best', clips: 2, totalSec: 65, state: 'ok' }, { id: 'p2', clips: 0, totalSec: 0, state: 'unreadable' }] });
+    deliver('Projects', { requestId: last('ProjectList').requestId, ok: true, projects: [{ id: 'p1', name: 'Best', clips: 2, totalSec: 65, state: 'ok', cover: 'm1' }, { id: 'p2', clips: 0, totalSec: 0, state: 'unreadable' }] });
     expect(screen.getByText('editorUnreadable')).toBeTruthy();
+    expect(last('LibraryQuery').ids).toEqual(['m1']);
     fireEvent.click(screen.getByText('Best'));
     expect(history.location.pathname).toBe('/editor/p1');
     fireEvent.click(button('editorNew'));
     deliver('ProjectSaved', { requestId: last('ProjectCreate').requestId, ok: true, projectId: 'p9', project: project({ id: 'p9' }) });
     expect(history.location.pathname).toBe('/editor/p9');
+  });
+
+  it('says what to do when there is none', () => {
+    const history = createMemoryHistory({ initialEntries: ['/editor'] });
+    render(
+      <Router history={history as any}>
+        <EditorProjects />
+      </Router>,
+    );
+    expect(screen.queryByText('editorEmptyTitle')).toBeNull();
+    deliver('Projects', { requestId: last('ProjectList').requestId, ok: true, projects: [] });
+    expect(screen.getByText('editorEmptyTitle')).toBeTruthy();
+    fireEvent.click(button('editorEmptyLibrary'));
+    expect(history.location.pathname).toBe('/');
   });
 
   it('every text is in English and in Portuguese', () => {

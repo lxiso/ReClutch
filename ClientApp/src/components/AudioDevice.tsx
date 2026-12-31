@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { deviceName } from '../helpers/libraryStreams';
 import { postMessage } from '../helpers/messenger';
 import { Icon, IconButton } from './Icon';
 
@@ -28,20 +29,21 @@ export const AudioDevice: React.FC<Props> = ({
   const { t } = useTranslation();
   const [volume, setVolume] = useState(item.deviceVolume);
   useEffect(() => setVolume(item.deviceVolume), [item.deviceVolume]);
+  const name = deviceName(t, item);
   const commit = () => volume !== item.deviceVolume && onVolume(volume);
 
   return (
     <div className='flex flex-col gap-1 rounded-lg bg-raised py-1 pl-3 pr-1'>
       <div className='flex min-h-[2.5rem] items-center gap-3'>
-        <span className='min-w-0 flex-1 truncate' title={item.deviceLabel}>
-          {item.deviceLabel}
+        <span className='min-w-0 flex-1 truncate' title={name}>
+          {name}
         </span>
         <span className='text-muted'>
           <Icon name='volume' size={18} />
         </span>
         <input
           type='range'
-          aria-label={`${t('settingsVolume')}: ${item.deviceLabel}`}
+          aria-label={`${t('settingsVolume')}: ${name}`}
           className='m-0 w-40'
           min='0'
           max='200'
@@ -57,7 +59,7 @@ export const AudioDevice: React.FC<Props> = ({
           {isRemovable && (
             <IconButton
               icon='trash'
-              label={`${t('componentsAudioDeviceItem01')}: ${item.deviceLabel}`}
+              label={`${t('componentsAudioDeviceItem01')}: ${name}`}
               className='text-muted hover:!bg-pressed'
               onClick={onRemove}
             />

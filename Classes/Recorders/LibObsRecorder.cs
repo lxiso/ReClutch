@@ -20,8 +20,10 @@ using Rect = RePlays.Services.WindowService.Rect;
 namespace RePlays.Recorders {
     public class LibObsRecorder : BaseRecorder {
         public bool Connected { get; private set; }
+        public override bool Ready => Connected;
         public bool DisplayCapture;
-        public bool isStopping;
+        // true from the moment a stop is asked for until everything is released: the output that ends then was meant to
+        static volatile bool isStopping;
 
         static IntPtr windowHandle = IntPtr.Zero;
         static IntPtr output = IntPtr.Zero;
@@ -107,11 +109,11 @@ namespace RePlays.Recorders {
         const string videoSourceId = "xcomposite_input";
 #endif
 
-        static bool signalOutputStop = false;
+        static volatile bool signalOutputStop = false;
         static bool signalGCHookSuccess = false;
         static int signalGCHookAttempt = 0;
 
-        static signal_callback_t outputStopCb;
+        static OutputStopSignal.Callback outputStopCb;
 
         // the replay buffer of the current recording, as it was when the output was created (the
         // settings can change while recording)
@@ -244,8 +246,7 @@ namespace RePlays.Recorders {
                         signalGCHookAttempt++;
                     }
                     else if (formattedMsg.Contains("No space left on device")) {
-                        WebMessage.DisplayModal(T("No space left on drive {0}:. Free up some space by deleting files you do not need.", SettingsService.Settings.storageSettings.videoSaveDir[..1]), T("Unable to save video"), "warning");
-                        RecordingService.StopRecording();
+                        Task.Run(() => RecordingService.OnOutputLost(LostOutputPolicy.NoSpace));
                     }
                 }
                 catch (Exception e) {
@@ -298,8 +299,12 @@ namespace RePlays.Recorders {
 
             // Warning: if you try to access methods/vars/etc. that are not static within the log handler,
             // it will cause a System.ExecutionEngineException, something to do with illegal memory
-            outputStopCb = new signal_callback_t((data, cd) => {
+            outputStopCb = new OutputStopSignal.Callback((data, cd) => {
                 signalOutputStop = true;
+                if (isStopping) return;
+                long code = OutputStopSignal.CodeOf(cd);
+                // this thread belongs to the output that is ending: whatever is done about it is done on another one
+                Task.Run(() => RecordingService.OnOutputLost(code));
             });
 
             Connected = true;
@@ -310,13 +315,14 @@ namespace RePlays.Recorders {
             GetAvailableRateControls();
             HasNvidiaAudioSDK();
             GetAvailableFileFormats();
-
+            RestVideo();
         }
 
         const int RetryInterval = 2000; // 2 seconds
         const int MaxRetryAttempts = 20; // 20 retries
         public override async Task<bool> StartRecording() {
             if (output != IntPtr.Zero) return false;
+            lock (videoLock) videoInUse = true;
 
             // whatever the attempt opened (the profile of the session, the shortcuts of the game, sources,
             // encoders, the output) is released when it does not end started, so the next attempt resolves
@@ -478,7 +484,7 @@ namespace RePlays.Recorders {
                 obs_output_update(output, outputSettings);
                 obs_data_release(outputSettings);
             }
-            signal_handler_connect(obs_output_get_signal_handler(output), "stop", outputStopCb, IntPtr.Zero);
+            OutputStopSignal.Connect(obs_output_get_signal_handler(output), outputStopCb);
 
             obs_output_set_video_encoder(output, videoEncoders[captureSettings.encoder]);
             nuint idx = 0;
@@ -1245,20 +1251,25 @@ namespace RePlays.Recorders {
         public override async Task<bool> StopRecording() {
             if (output == IntPtr.Zero || isStopping) return false;
             isStopping = true;
+            try {
+                return await StopRecordingCore();
+            }
+            finally {
+                isStopping = false;
+            }
+        }
+
+        private async Task<bool> StopRecordingCore() {
             signalGCHookSuccess = false;
             var session = RecordingService.GetCurrentSession();
 
-            // Stop output
-            obs_output_stop(output);
+            // Stop output. One that ended by itself is not stopped again
+            if (!signalOutputStop) obs_output_stop(output);
             // attempt to check if output signalled stop
-            int retryAttempt = 0;
-            while (signalOutputStop == false && retryAttempt < MaxRetryAttempts / 2) {
-                Logger.WriteLine($"Waiting for obs_output to stop... retry attempt #{retryAttempt}");
-                await Task.Delay(RetryInterval);
-                retryAttempt++;
-            }
-            isStopping = false;
-            if (retryAttempt >= MaxRetryAttempts / 2) {
+            var waiting = Stopwatch.StartNew();
+            while (!signalOutputStop && waiting.ElapsedMilliseconds < MaxRetryAttempts / 2 * RetryInterval) await Task.Delay(50);
+            Logger.WriteLine($"Waited {waiting.ElapsedMilliseconds} ms for obs_output to stop");
+            if (!signalOutputStop) {
                 Logger.WriteLine($"Failed to get obs_output_stop signal, forcing output to stop.");
                 obs_output_force_stop(output);
             }
@@ -1272,12 +1283,17 @@ namespace RePlays.Recorders {
 
             if (!isReplayBuffer) {
                 Logger.WriteLine($"Session recording saved to {session.VideoSavePath}");
-                RecordingService.lastVideoDuration = GetVideoDuration(session.VideoSavePath);
+                try {
+                    RecordingService.lastVideoDuration = GetVideoDuration(session.VideoSavePath);
+                }
+                catch (Exception e) {
+                    Logger.WriteLine("Could not measure the recording: " + e.Message);
+                }
             }
 
-            // before the bookmarks are saved: an integration that reads the matches when it stops adds its own here
-            var integration = await IntegrationService.StopAsync();
             try {
+                // before the bookmarks are saved: an integration that reads the matches when it stops adds its own here
+                var integration = await IntegrationService.StopAsync();
                 // a replay buffer has no file of the whole recording to write them next to
                 if (isReplayBuffer) integration = null;
                 if (integration is LeagueOfLegendsIntegration lol) lol.UpdateMetadataWithStats(session.VideoSavePath);
@@ -1394,10 +1410,60 @@ namespace RePlays.Recorders {
             liveOutputHeight = ovi.output_height;
         }
 
+        // libobs draws its canvas for as long as it is open, recording or not, and it was as big and as fast as a recording. With
+        // nothing to record it is small and slow; every recording sets its own before it creates anything (StartRecordingCore)
+        // it is refused for a moment after a recording, while libobs is still putting the encoders away, so it is asked again
+        private static void RestVideo() {
+            int asked;
+            lock (videoLock) asked = videoInUse ? 0 : ++restAsked;
+            if (asked == 0) return;
+            _ = Task.Run(async () => {
+                for (int attempt = 0; attempt < 10; attempt++) {
+                    if (attempt > 0) await Task.Delay(500);
+                    lock (videoLock) {
+                        if (videoInUse || asked != restAsked) return;
+                        if (SetRestVideo() == 0) return;
+                    }
+                }
+                // it stays as it was, which only costs more
+                Logger.WriteLine("The video of libobs could not be put to rest");
+            });
+        }
+
+        // a recording (from its preparation to its release) has the video to itself
+        static readonly object videoLock = new();
+        static bool videoInUse;
+        static int restAsked;
+
+        private static int SetRestVideo() {
+            obs_video_info ovi = new() {
+                adapter = 0,
+#if WINDOWS
+                graphics_module = "libobs-d3d11",
+#else
+                graphics_module = "libobs-opengl",
+#endif
+                fps_num = 10,
+                fps_den = 1,
+                base_width = 320,
+                base_height = 180,
+                output_width = 320,
+                output_height = 180,
+                output_format = video_format.VIDEO_FORMAT_NV12,
+                gpu_conversion = true,
+                colorspace = video_colorspace.VIDEO_CS_DEFAULT,
+                range = video_range_type.VIDEO_RANGE_DEFAULT,
+                scale_type = obs_scale_type.OBS_SCALE_BILINEAR,
+            };
+            return obs_reset_video(ref ovi);
+        }
+
         private void ReleaseAll() {
             ReleaseOutput();
             ReleaseSources();
             ReleaseEncoders();
+            lock (videoLock) videoInUse = false;
+            RestVideo();
             // the session is over: the settings go back to the global ones and the shortcuts to the
             // global set, until the next game's profile is resolved
             ProfileService.EndSession();
@@ -1471,7 +1537,7 @@ namespace RePlays.Recorders {
                 Logger.WriteLine("Could not release output, does not exist.");
                 return;
             }
-            signal_handler_disconnect(obs_output_get_signal_handler(reference), "stop", outputStopCb, IntPtr.Zero);
+            OutputStopSignal.Disconnect(obs_output_get_signal_handler(reference), outputStopCb);
             signal_handler_disconnect(obs_output_get_signal_handler(reference), "saved", replaySavedCb, IntPtr.Zero);
             obs_output_release(reference);
             obs_output_release(output);
@@ -1480,14 +1546,8 @@ namespace RePlays.Recorders {
         }
 
         public bool IsUsingReplayBuffer() {
-            var refOutput = obs_output_get_ref(output);
-            if (refOutput == IntPtr.Zero) {
-                Logger.WriteLine("Failed to get output reference");
-                return false;
-            }
-
-            var id = obs_output_get_id(refOutput);
-            return id == "replay_buffer";
+            // asked without taking a reference: one that is not given back keeps the output of every recording in memory
+            return output != IntPtr.Zero && obs_output_get_id(output) == "replay_buffer";
         }
     }
 }

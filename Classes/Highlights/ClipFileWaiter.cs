@@ -11,11 +11,13 @@ namespace RePlays.Highlights {
     public static class ClipFileWaiter {
         public const int TimeoutMs = 20000;
         public const int PollMs = 250;
+        // how long a file that does not play has to stay the same before that is taken as an answer
+        public const int UnreadableMs = 3000;
 
         // the size must be the same, and above zero, in two reads PollMs apart
         public static async Task<ClipFileInfo> WaitAsync(
             Func<FileSnapshot> snapshot, Func<double> probeDuration, Func<int, Task> delay, Func<long> elapsedMs) {
-            long lastSize = -1;
+            long lastSize = -1, sameSince = 0;
             while (true) {
                 var now = snapshot();
                 if (now.Exists) {
@@ -24,8 +26,12 @@ namespace RePlays.Highlights {
                         // it can be gone by now (deleted, or moved by the user)
                         var after = snapshot();
                         if (!after.Exists) return new ClipFileInfo(false, 0, 0, false);
-                        return new ClipFileInfo(true, after.Size, duration, true);
+                        // it grew while it was read: what was measured is not the whole file
+                        bool same = after.Size == now.Size;
+                        if (same && (duration > 0 || elapsedMs() - sameSince >= UnreadableMs)) return new ClipFileInfo(true, after.Size, duration, true);
+                        now = after;
                     }
+                    if (now.Size != lastSize) sameSince = elapsedMs();
                     lastSize = now.Size;
                 }
                 else {

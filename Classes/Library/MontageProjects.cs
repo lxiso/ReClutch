@@ -47,7 +47,8 @@ namespace RePlays.Library {
 
     // State: ok | recovered (the file is damaged and this is the copy of the save before) | unreadable | newer (made by a later
     // version of the application)
-    public sealed record MontageProjectRow(string Id, string Name, DateTime? UpdatedAt, int Clips, double TotalSec, string State);
+    // Cover: the media of its first excerpt, whose picture stands for the project in the list
+    public sealed record MontageProjectRow(string Id, string Name, DateTime? UpdatedAt, int Clips, double TotalSec, string State, string Cover = null);
 
     // Project = what the host holds after the call (on a conflict, the one that won)
     public sealed record MontageOutcome(bool Ok, string Code, MontageProject Project = null, bool Recovered = false);
@@ -178,7 +179,7 @@ namespace RePlays.Library {
             lock (gate) {
                 return Load().Values
                     .OrderByDescending(e => e.Project?.UpdatedAt ?? DateTime.MinValue).ThenBy(e => e.Id, StringComparer.Ordinal)
-                    .Select(e => new MontageProjectRow(e.Id, e.Project?.Name, e.Project?.UpdatedAt, e.Project?.Clips.Count ?? 0, EditPlanner.Round(e.Project == null ? 0 : TotalSec(e.Project.Clips)), e.State))
+                    .Select(e => new MontageProjectRow(e.Id, e.Project?.Name, e.Project?.UpdatedAt, e.Project?.Clips.Count ?? 0, EditPlanner.Round(e.Project == null ? 0 : TotalSec(e.Project.Clips)), e.State, e.Project?.Clips.FirstOrDefault()?.MediaId))
                     .ToList();
             }
         }
@@ -241,7 +242,7 @@ namespace RePlays.Library {
                 log($"Project {project.Id}: could not prepare the save: {e.Message}");
                 return new MontageOutcome(false, MontageCodes.WriteFailed);
             }
-            if (!SettingsFiles.WriteAtomic(files, path, JsonSerializer.Serialize(project, LibraryJson.Options), log)) return new MontageOutcome(false, MontageCodes.WriteFailed);
+            if (!SettingsFiles.WriteAtomic(files, path, JsonSerializer.Serialize(project, LibraryJson.Options), log, durable: true)) return new MontageOutcome(false, MontageCodes.WriteFailed);
             entries[project.Id] = new Entry { Id = project.Id, Project = project };
             Count();
             return new MontageOutcome(true, null, project);
@@ -302,16 +303,16 @@ namespace RePlays.Library {
             return null;
         }
 
-        // how long the video is: a dissolve shows the end of one excerpt over the beginning of the next. It never takes more than
-        // half of either, so that an excerpt can be trimmed without touching the dissolves around it
+        // how long the video is, in the frames it is exported with: a dissolve shows the end of one excerpt over the beginning of
+        // the next. It never takes more than half of either, so that an excerpt can be trimmed without touching the dissolves around it
         public static double TotalSec(IReadOnlyList<MontageClip> clips) {
-            double total = 0;
-            for (int i = 0; i < clips.Count; i++) {
-                double length = clips[i].End - clips[i].Start;
-                total += length;
-                if (i + 1 < clips.Count) total -= Math.Min(clips[i].Fade, Math.Min(length, clips[i + 1].End - clips[i + 1].Start) / 2);
+            var frames = clips.Select(c => MontageArgs.Frames(c.End - c.Start)).ToList();
+            long total = 0;
+            for (int i = 0; i < frames.Count; i++) {
+                total += frames[i];
+                if (i + 1 < frames.Count) total -= MontageArgs.Overlap(clips[i].Fade, frames[i], frames[i + 1]);
             }
-            return total;
+            return (double)total / MontageArgs.Fps;
         }
 
         static string CleanName(string name) {

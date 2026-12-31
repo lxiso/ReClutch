@@ -53,6 +53,7 @@ export const KeybindSelector: React.FC<Props> = ({
         )}
         <button
           type='button'
+          data-key-capture
           title={t('componentKeybindSelectorItem02')}
           className={`field w-56 truncate text-center hover:bg-pressed focus:border-accent focus:text-accent-text ${
             keybind?.disabled || keys.length === 0 ? 'text-muted' : ''
@@ -88,7 +89,7 @@ export const KeybindSelector: React.FC<Props> = ({
               {c.severity === 'Warning' && t('stage2ConflictWarning')}
               {c.severity === 'Info' && t('stage2ConflictInfo')} {c.chord}
               {c.otherActionId && c.kind === 'Duplicate' ? ` (${c.otherActionId})` : ''}
-              {c.note ? `: ${c.note}` : ''}
+              {c.text ? `: ${t(c.text.key, c.text.values)}` : c.note ? `: ${c.note}` : ''}
             </li>
           ))}
         </ul>

@@ -108,26 +108,23 @@ namespace RePlays.Utils {
             return Path.Join(videos, "Plays");
         }
 
-        public static string GetPlaysFolder() {
-            var videoSaveDir = SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
-            if (!DriveInfo.GetDrives().Where(drive => drive.Name.StartsWith(videoSaveDir[..1])).Any()) {
-                SettingsService.Settings.storageSettings.videoSaveDir = DefaultPlaysFolder();
-                SettingsService.SaveSettings();
+        static readonly RecordingsFolder recordingsFolder = new(
+            () => SettingsService.Settings.storageSettings.videoSaveDir,
+            DefaultPlaysFolder,
+            () => DriveInfo.GetDrives().Select(drive => drive.Name),
+            folder => {
+                Logger.WriteLine($"The recordings folder {folder} cannot be reached, using the default one until the application is opened again");
 #if WINDOWS
                 if (WindowsInterface.webView2 == null) {
-                    Task.Run(() => SendDisplayModalWithDelay(T("The program was unable to access the drive. As a result, the storage location has been reverted to the default location."), T("Drive Disconnected"), "info", 10000));
+                    Task.Run(() => SendDisplayModalWithDelay(T("The recordings folder could not be reached, so the default folder is used until ReClutch is opened again."), T("Drive Disconnected"), "info", 10000));
                 }
                 else {
-                    WebMessage.DisplayModal(T("The program was unable to access the drive. As a result, the storage location has been reverted to the default location."), T("Drive Disconnected"), "info");
+                    WebMessage.DisplayModal(T("The recordings folder could not be reached, so the default folder is used until ReClutch is opened again."), T("Drive Disconnected"), "info");
                 }
 #endif
-                return SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
-            }
+            });
 
-            if (!Directory.Exists(videoSaveDir))
-                Directory.CreateDirectory(videoSaveDir);
-            return videoSaveDir;
-        }
+        public static string GetPlaysFolder() => recordingsFolder.Get();
 
         public static async Task SendDisplayModalWithDelay(string context, string title, string icon, int delay) {
             await Task.Delay(delay);
@@ -246,39 +243,47 @@ namespace RePlays.Utils {
             return folderName;
         }
 
-        public static void GetAudioDevices() {
-            var outputCache = SettingsService.Settings.captureSettings.outputDevicesCache;
-            var inputCache = SettingsService.Settings.captureSettings.inputDevicesCache;
-            outputCache.Clear();
-            inputCache.Clear();
+        public static void GetAudioDevices() => SaveAudioDevices(FindAudioDevices());
+
+        // asks the system, which can take a second or more, and changes nothing: it can be done away from the window
+        public static (List<AudioDevice> Outputs, List<AudioDevice> Inputs) FindAudioDevices() {
+            List<AudioDevice> outputCache = [], inputCache = [];
             outputCache.Add(new("default", "Default Device", false));
             inputCache.Add(new("default", "Default Device", true, false));
 #if WINDOWS
             outputCache.Add(new("communications", "Default Communication Device", false));
             inputCache.Add(new("communications", "Default Communication Device", true, false));
-            ManagementObjectSearcher searcher = new("Select * From Win32_PnPEntity");
-            ManagementObjectCollection deviceCollection = searcher.Get();
-            foreach (ManagementObject obj in deviceCollection) {
-                if (obj == null) continue;
-                if (obj.Properties["PNPClass"].Value == null) continue;
-
-                if (obj.Properties["PNPClass"].Value.ToString() == "AudioEndpoint") {
-                    string id = obj.Properties["PNPDeviceID"].Value.ToString().Split('\\').Last();
+            try {
+                using ManagementObjectSearcher searcher = new("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass = 'AudioEndpoint'");
+                using ManagementObjectCollection deviceCollection = searcher.Get();
+                foreach (ManagementBaseObject obj in deviceCollection) {
+                    string id = obj["PNPDeviceID"].ToString().Split('\\').Last();
+                    string name = obj["Name"]?.ToString() ?? id;
                     bool isOutput = id.StartsWith("{0.0.0.00000000}");
-                    AudioDevice dev = new(id, obj.Properties["Name"].Value.ToString(), !isOutput) {
+                    AudioDevice dev = new(id, name, !isOutput) {
                         deviceId = id.ToLower(),
-                        deviceLabel = obj.Properties["Name"].Value.ToString(),
+                        deviceLabel = name,
                         deviceVolume = 100
                     };
                     if (isOutput) outputCache.Add(dev);
                     else inputCache.Add(dev);
                     Logger.WriteLine(dev.deviceId + " | " + dev.deviceLabel);
-
                 }
+            }
+            catch (Exception e) {
+                // the default devices are still there to record with
+                Logger.WriteLine("Could not list the audio devices: " + e.Message);
             }
 #else
             // TODO: Get audio devices on Linux
 #endif
+            return (outputCache, inputCache);
+        }
+
+        public static void SaveAudioDevices((List<AudioDevice> Outputs, List<AudioDevice> Inputs) found) {
+            var (outputCache, inputCache) = found;
+            SettingsService.Settings.captureSettings.outputDevicesCache = outputCache;
+            SettingsService.Settings.captureSettings.inputDevicesCache = inputCache;
             if (SettingsService.Settings.captureSettings.inputDevices.Count == 0) {
                 SettingsService.Settings.captureSettings.inputDevices.Add(inputCache[0]);
             }
@@ -289,11 +294,9 @@ namespace RePlays.Utils {
         }
 
         public static string GetUserSettings() {
-            SettingsService.LoadSettings();
-
             WebMessage webMessage = new() {
                 message = "UserSettings",
-                data = JsonSerializer.Serialize(SettingsService.Settings)
+                data = SettingsFiles.Settled(() => JsonSerializer.Serialize(SettingsService.Settings))
             };
             return JsonSerializer.Serialize(webMessage);
         }
@@ -672,6 +675,7 @@ namespace RePlays.Utils {
                 StartInfo = startInfo
             };
             process.Start();
+            RePlays.Capture.BackgroundTool.Yield(process);
             var details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
 
             if (!File.Exists(thumbnailPath)) {
@@ -721,6 +725,7 @@ namespace RePlays.Utils {
             };
             foreach (string a in new[] { "-v", "error", "-y", "-i", imagePath, "-vf", "scale=640:-2", "-frames:v", "1", thumbnailPath }) startInfo.ArgumentList.Add(a);
             using var process = Process.Start(startInfo);
+            RePlays.Capture.BackgroundTool.Yield(process);
             string details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
             process.WaitForExit();
             if (!File.Exists(thumbnailPath)) Logger.WriteLine($"Failed to create the thumbnail of {imagePath}, details: {details}");
@@ -957,40 +962,40 @@ namespace RePlays.Utils {
             }
         }
 
-        // the replays that were saved to be cut and never were (the app closed or crashed in between).
-        // At startup nothing is recording, so nothing in the staging folder is still needed
-        public static void PurgeStaging() {
+        // the replays that were saved to be cut and never were (the app closed or crashed in between)
+        public static void RecoverStagedReplays() {
             try {
-                string staging = Path.Combine(GetPlaysFolder(), RePlays.Recorders.LibObsRecorder.StagingFolder);
-                if (!Directory.Exists(staging)) return;
-                foreach (string file in Directory.GetFiles(staging)) {
+                var files = RePlays.Library.StagedReplays.Find(Path.Combine(GetPlaysFolder(), RePlays.Recorders.LibObsRecorder.StagingFolder));
+                if (files.Count == 0) return;
+                string folder = Path.Combine(GetPlaysFolder(), MakeValidFolderNameSimple(RePlays.Identity.Texts.T("Recovered clips")));
+                Task.Run(() => {
                     try {
-                        File.Delete(file);
+                        var recovered = RePlays.Library.StagedReplays.Recover(files, folder, GetVideoDuration, DateTime.UtcNow, m => Logger.WriteLine(m));
+#if RELEASE && WINDOWS
+                        const bool webView = true;
+#else
+                        const bool webView = false;
+#endif
+                        if (recovered.Count > 0) WebMessage.SendMessage(GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, webView));
                     }
                     catch (Exception e) {
-                        Logger.WriteLine($"Failed to delete staged replay {file} : {e.Message}");
+                        Logger.WriteLine("Failed to recover the replays that were not cut: " + e);
                     }
-                }
+                });
             }
             catch (Exception e) {
-                Logger.WriteLine("Failed to purge the staging folder: " + e.Message);
+                Logger.WriteLine("Failed to look for replays that were not cut: " + e.Message);
             }
         }
 
         public static void PurgeTempVideos() {
-            var tempVideos = Directory.GetFiles(GetTempFolder(), "*.mp4*", SearchOption.AllDirectories);
-
-            if (tempVideos.Length == 0) return;
-
-            Logger.WriteLine("Purging temporary video files");
-
-            foreach (string video in tempVideos) {
-                try {
-                    File.Delete(video);
-                }
-                catch (Exception e) {
-                    Logger.WriteLine(string.Format("Failed to delete video {0} : {1}", video, e));
-                }
+            try {
+                var storage = SettingsService.Settings.storageSettings;
+                int deleted = TempVideoCleaner.Clean(StorageSettings.DefaultTempFolder, storage.tempSaveDir, storage.videoSaveDir, line => Logger.WriteLine(line));
+                if (deleted > 0) Logger.WriteLine($"Purged {deleted} temporary video files");
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Failed to purge the temporary videos: " + e.Message);
             }
         }
 

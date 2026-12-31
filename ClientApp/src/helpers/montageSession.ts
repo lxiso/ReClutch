@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useState } from 'react';
 import { addEventListener, postMessage, removeEventListener } from './messenger';
 import { newRequestId } from './libraryRelink';
 import type { LibraryItem } from './library';
-import { MontageClip, MontageDoc, MontageHistory, applyEdit, newHistory, newKey, plain, plainClip, redo, sameDoc, undo } from './montage';
+import { MontageClip, MontageDoc, MontageHistory, applyEdit, closeEdit, newHistory, newKey, plain, plainClip, redo, sameDoc, undo } from './montage';
 
 // The projects as the host keeps them. What is edited is saved by itself a moment after the last change, one save at a time,
 // each with the revision it started from. It lives here and not in the page: leaving the page does not lose what is not saved yet
@@ -19,6 +19,8 @@ export interface ProjectRow {
   clips: number;
   totalSec: number;
   state: string; // ok | recovered | unreadable | newer
+  // the media of its first excerpt; not there when it has none, or in an older host
+  cover?: string | null;
 }
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'failed' | 'conflict';
@@ -131,6 +133,11 @@ function change(id: string, next: (h: MontageHistory) => MontageHistory) {
 
 export const editProject = (id: string, edit: (doc: MontageDoc) => Partial<MontageDoc>, tag: string | null = null) =>
   change(id, (h) => applyEdit(h, edit(h.present), tag));
+// ends the group of edits that are undone at once. Nothing of the project changes, so there is nothing to save
+export function endEdit(id: string) {
+  const session = sessions.get(id);
+  if (session?.history?.tag != null) set({ ...session, history: closeEdit(session.history) });
+}
 export const undoProject = (id: string) => change(id, undo);
 export const redoProject = (id: string) => change(id, redo);
 

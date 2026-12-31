@@ -159,7 +159,7 @@ describe('"Locate..." on the card of a video that is missing', () => {
     expect(entries).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'libraryRelinkAction' }));
     expect(onLocate).toHaveBeenCalledTimes(1);
-    fireEvent.click(entries.find((e) => e.tagName === 'DIV')!);
+    fireEvent.click(entries.find((e) => e.getAttribute('role') === 'menuitem')!);
     expect(onLocate).toHaveBeenCalledTimes(2);
     // the button is not inside the link: it does not open the player for a file that is not there
     expect(document.querySelector('a')!.contains(screen.getByRole('button', { name: 'libraryRelinkAction' }))).toBe(false);
@@ -170,7 +170,7 @@ describe('"Locate..." on the card of a video that is missing', () => {
     const onLocate = vi.fn();
     renderCard({ ...reference, state: 'missing', onLocate, locating: true });
     expect(screen.getByRole('button', { name: 'libraryRelinkAction' })).toBeDisabled();
-    fireEvent.click(screen.getAllByText('libraryRelinkAction').find((e) => e.tagName === 'DIV')!);
+    fireEvent.click(screen.getAllByText('libraryRelinkAction').find((e) => e.getAttribute('role') === 'menuitem')!);
     expect(onLocate).not.toHaveBeenCalled();
   });
 

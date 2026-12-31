@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   MontageClip,
@@ -6,9 +6,10 @@ import {
   clock,
   lengthOf,
   overlapOf,
-  startOf,
+  startsOf,
   totalOf,
 } from '../helpers/montage';
+import { PlaybackClock, useClock } from '../helpers/montagePlayback';
 import { TimeRuler } from './TimeRuler';
 
 export type Trim = (key: string, edge: 'start' | 'end', value: number, tag: string) => void;
@@ -16,7 +17,7 @@ export type Trim = (key: string, edge: 'start' | 'end', value: number, tag: stri
 interface Props {
   clips: MontageClip[];
   selected: string | undefined;
-  position: number;
+  clock: PlaybackClock;
   playing: boolean;
   // the width of the whole montage, in percent of what is seen
   zoom: number;
@@ -48,12 +49,52 @@ interface Drag {
 
 let drags = 0;
 
+// the two that move with the preview: only they are drawn again with it
+const Scrub: React.FC<{
+  clock: PlaybackClock;
+  total: number;
+  width: string;
+  disabled: boolean;
+  onSeek: (time: number) => void;
+}> = ({ clock: playback, total, width, disabled, onSeek }) => {
+  const { t } = useTranslation();
+  return (
+    <input
+      type='range'
+      aria-label={t('editorPosition')}
+      className='scrub peer absolute inset-0 m-0 h-full cursor-pointer'
+      style={{ width }}
+      min={0}
+      max={total}
+      step={0.01}
+      disabled={disabled}
+      value={useClock(playback, (now) => now.position())}
+      onChange={(e) => onSeek(Number(e.target.value))}
+    />
+  );
+};
+
+const Playhead: React.FC<{ clock: PlaybackClock; basis: number; shift: number }> = ({
+  clock: playback,
+  basis,
+  shift,
+}) => {
+  const position = useClock(playback, (now) => now.position());
+  return (
+    <div
+      data-testid='playhead'
+      className='pointer-events-none absolute bottom-0 top-4 z-20 -ml-px w-0.5 bg-ink outline-offset-2 outline-accent-text peer-focus-visible:outline'
+      style={{ left: `${basis > 0 ? ((position + shift) / basis) * 100 : 0}%` }}
+    />
+  );
+};
+
 // The montage over time: the title, the excerpts and the music, each on a row. Any free place moves the preview; an excerpt is
 // taken to another place, and its ends are pulled
 export const MontageTimeline: React.FC<Props> = ({
   clips,
   selected,
-  position,
+  clock: playback,
   playing,
   zoom,
   locked,
@@ -75,6 +116,7 @@ export const MontageTimeline: React.FC<Props> = ({
   const [over, setOver] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const total = totalOf(clips);
+  const starts = useMemo(() => startsOf(clips), [clips]);
   const basis = drag?.basis ?? total;
   const at = (time: number) => `${basis > 0 ? (time / basis) * 100 : 0}%`;
 
@@ -85,14 +127,16 @@ export const MontageTimeline: React.FC<Props> = ({
   const reveal = (always: boolean) => {
     const el = view.current;
     if (!el || basis <= 0) return;
-    const x = (position / basis) * (content.current?.clientWidth ?? 0);
+    const x = (playback.position() / basis) * (content.current?.clientWidth ?? 0);
     if (always || x < el.scrollLeft || x > el.scrollLeft + el.clientWidth)
       el.scrollLeft = x - el.clientWidth / (always ? 2 : 8);
   };
   useEffect(() => reveal(true), [zoom]);
   useEffect(() => {
-    if (playing) reveal(false);
-  }, [playing, position]);
+    if (!playing) return;
+    reveal(false);
+    return playback.subscribe(() => reveal(false));
+  }, [playing, playback, basis]);
 
   const pull = (e: React.PointerEvent, clip: MontageClip, edge: 'start' | 'end') => {
     if (locked || e.button !== 0) return;
@@ -134,17 +178,12 @@ export const MontageTimeline: React.FC<Props> = ({
           {title && <div className={`${row} h-7`} />}
           <div className={`${row} h-16`} />
           {music !== null && <div className={`${row} h-7`} />}
-          <input
-            type='range'
-            aria-label={t('editorPosition')}
-            className='scrub peer absolute inset-0 m-0 h-full cursor-pointer'
-            style={{ width: at(total) }}
-            min={0}
-            max={total}
-            step={0.01}
+          <Scrub
+            clock={playback}
+            total={total}
+            width={at(total)}
             disabled={clips.length === 0}
-            value={position}
-            onChange={(e) => onSeek(Number(e.target.value))}
+            onSeek={onSeek}
           />
           {title && total > 0 && (
             <button
@@ -169,7 +208,7 @@ export const MontageTimeline: React.FC<Props> = ({
               const current = clip.key === selected;
               // the part that lies under the excerpt ahead, which has no room for the name
               const under = i > 0 ? (overlapOf(clips, i - 1) / lengthOf(clip)) * 100 : 0;
-              const from = startOf(clips, i) + (pulled >= 0 && i >= pulled ? shift : 0);
+              const from = starts[i] + (pulled >= 0 && i >= pulled ? shift : 0);
               return (
                 <li
                   key={clip.key}
@@ -272,11 +311,7 @@ export const MontageTimeline: React.FC<Props> = ({
             </div>
           )}
           {total > 0 && (
-            <div
-              data-testid='playhead'
-              className='pointer-events-none absolute bottom-0 top-4 z-20 -ml-px w-0.5 bg-ink outline-offset-2 outline-accent-text peer-focus-visible:outline'
-              style={{ left: at(position + (pulled >= 0 ? shift : 0)) }}
-            />
+            <Playhead clock={playback} basis={basis} shift={shift} />
           )}
         </div>
       </div>

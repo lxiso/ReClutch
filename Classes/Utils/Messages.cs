@@ -5,6 +5,7 @@ using RePlays.Library;
 using RePlays.Recorders;
 using RePlays.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -173,8 +174,9 @@ namespace RePlays.Utils {
         public string data { get; set; }
         public string userAgent { get; set; }
 
-        public static Dictionary<string, WebMessage> modalList = new();
-        public static Dictionary<string, WebMessage> toastList = new();
+        // written by whatever thread has something to say, read when the interface opens
+        public static ConcurrentDictionary<string, WebMessage> modalList = new();
+        public static ConcurrentDictionary<string, WebMessage> toastList = new();
         public static VideoSortSettings videoSortSettings = new() {
             game = "All Games",
             sortBy = "Latest"
@@ -242,12 +244,17 @@ namespace RePlays.Utils {
 
             switch (webMessage.message) {
                 case "BrowserReady": {
-                        GetAudioDevices();
 #if WINDOWS
+                        // the interface opens while the devices are looked for, and is told when they are known
+                        var devices = Task.Run(FindAudioDevices);
                         // Serves what the frontend cannot open as a file: the audio previews and the media kept outside the recordings
                         // folder (and, in debug, the recordings). Without it the application still records and plays its own videos
                         WebServer.TryStart();
                         WindowsInterface.webView2.CoreWebView2.Navigate(GetRePlaysURI());
+                        SaveAudioDevices(await devices);
+                        SendMessage(GetUserSettings());
+#else
+                        GetAudioDevices();
 #endif
                         break;
                     }
@@ -263,7 +270,7 @@ namespace RePlays.Utils {
                         Logger.WriteLine($"Initializing {modalList.Count} Modals");
                         foreach (var modal in modalList) {
                             SendMessage(JsonSerializer.Serialize(modal.Value));
-                            modalList.Remove(modal.Key);
+                            modalList.TryRemove(modal.Key, out _);
                         }
                     }
                     break;
@@ -700,7 +707,7 @@ namespace RePlays.Utils {
                     break;
 #if WINDOWS
                 case "Restart":
-                    Updater.Restart();
+                    await Updater.Restart();
                     break;
 #endif
                 default:
@@ -736,15 +743,11 @@ namespace RePlays.Utils {
             Process.Start(startInfo);
         }
 
-        public static async void DisplayModal(string context, string title = "Title", string icon = "none", long progress = 0, long progressMax = 0) {
-            WebMessage webMessage = new();
-            webMessage.message = "DisplayModal";
-            webMessage.data = "{" +
-                "\"context\": \"" + context + "\", " +
-                "\"title\": \"" + title + "\", " +
-                "\"progress\": " + progress + ", " +
-                "\"progressMax\": " + progressMax + ", " +
-                "\"icon\": \"" + icon + "\"}";
+        public static void DisplayModal(string context, string title = "Title", string icon = "none", long progress = 0, long progressMax = 0) {
+            WebMessage webMessage = new() {
+                message = "DisplayModal",
+                data = JsonSerializer.Serialize(new { context, title, progress, progressMax, icon }),
+            };
 
             bool success = SendMessage(JsonSerializer.Serialize(webMessage));
             if (!success) {
@@ -754,33 +757,24 @@ namespace RePlays.Utils {
         }
 
         public static void DisplayToast(string id, string context, string title = "Title", string icon = "none", long progress = 0, long progressMax = 0) {
-            WebMessage webMessage = new();
-            webMessage.message = "DisplayToast";
-            webMessage.data = "{" +
-                "\"id\": \"" + id + "\", " +
-                "\"context\": \"" + context + "\", " +
-                "\"title\": \"" + title + "\", " +
-                "\"progress\": " + progress + ", " +
-                "\"progressMax\": " + progressMax + ", " +
-                "\"icon\": \"" + icon + "\"}";
+            WebMessage webMessage = new() {
+                message = "DisplayToast",
+                data = JsonSerializer.Serialize(new { id, context, title, progress, progressMax, icon }),
+            };
 
-            if (toastList.ContainsKey(id)) {
-                if (toastList[id].data == webMessage.data) return; // prevents message flooding if toast is identical
-                toastList[id] = webMessage;
-            }
-            else toastList.Add(id, webMessage);
+            if (toastList.TryGetValue(id, out var shown) && shown.data == webMessage.data) return; // prevents message flooding if toast is identical
+            toastList[id] = webMessage;
 
             SendMessage(JsonSerializer.Serialize(webMessage));
         }
 
         public static void DestroyToast(string id) {
-            if (toastList.ContainsKey(id))
-                toastList.Remove(id);
+            toastList.TryRemove(id, out _);
 
-            WebMessage webMessage = new();
-            webMessage.message = "DestroyToast";
-            webMessage.data = "{" +
-                "\"id\": \"" + id + "\"}";
+            WebMessage webMessage = new() {
+                message = "DestroyToast",
+                data = JsonSerializer.Serialize(new { id }),
+            };
             SendMessage(JsonSerializer.Serialize(webMessage));
         }
 

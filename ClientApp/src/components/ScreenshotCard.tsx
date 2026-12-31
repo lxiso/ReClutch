@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ModalContext } from '../Contexts';
 import { postMessage } from '../helpers/messenger';
+import { gameLabel } from '../helpers/libraryImport';
 import { formatBytes } from '../helpers/utils';
 import { CardCheckbox, CardPicture, CardTag } from './CardParts';
 
@@ -57,9 +58,8 @@ export const ScreenshotCard: React.FC<Props> = ({
     // the picture is not where the library looked for it
     if (unavailable) return;
     modalCtx?.setData({
-      title: `${game}`,
+      title: gameLabel(t, game),
       context: <img alt={fileName} src={image} className='max-w-full max-h-96 mx-auto' />,
-      cancel: true,
     });
     modalCtx?.setOpen(true);
   }
@@ -105,8 +105,16 @@ export const ScreenshotCard: React.FC<Props> = ({
         )}
       </div>
       <div
-        className={unavailable ? 'opacity-60' : 'cursor-pointer'}
+        className={'rounded-[10px] ' + (unavailable ? 'opacity-60' : 'cursor-pointer')}
+        role={unavailable ? undefined : 'button'}
+        tabIndex={unavailable ? undefined : 0}
+        aria-label={unavailable ? undefined : t('screenshotOpen', { game: gameLabel(t, game) })}
         aria-disabled={unavailable ? true : undefined}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          open();
+        }}
         data-state={state}
         onClick={open}
       >
@@ -126,7 +134,7 @@ export const ScreenshotCard: React.FC<Props> = ({
         </CardPicture>
         <div className='px-3.5 pb-3 pt-2 text-[13px] leading-5 text-ink'>
           <div className='flex items-center gap-2 text-[15px]'>
-            <span className='min-w-0 flex-auto truncate font-semibold'>{game}</span>
+            <span className='min-w-0 flex-auto truncate font-semibold'>{gameLabel(t, game)}</span>
             <span
               className='flex-none text-sm text-muted'
               title={`${recorded.toLocaleDateString(i18n.language)} ${hour}`}

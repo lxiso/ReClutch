@@ -49,4 +49,11 @@ i18n
     resources: resources,
   });
 
+// for the screen reader, and for what writes numbers without a component around it
+const onPage = (language: string) => {
+  document.documentElement.lang = language;
+};
+onPage(i18n.language);
+i18n.on('languageChanged', onPage);
+
 export default i18n;

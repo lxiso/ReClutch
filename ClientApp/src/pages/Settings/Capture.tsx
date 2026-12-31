@@ -6,6 +6,7 @@ import { Segmented } from '../../components/MontageControls';
 import {
   Advanced, Block, Choice, Group, Notice, NumberRow, Row, Select, SelectRow, SettingsPage, Toggle,
 } from '../../components/SettingsParts';
+import { deviceName } from '../../helpers/libraryStreams';
 import { optionLabel, useCapabilities, visibleOptions } from '../../helpers/capabilities';
 
 interface Props {
@@ -78,7 +79,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
   const free = (kind: 'inputDevices' | 'outputDevices'): Choice[] =>
     (settings[kind === 'inputDevices' ? 'inputDevicesCache' : 'outputDevicesCache'] ?? [])
       .filter((d) => !settings[kind].some((x) => x.deviceId === d.deviceId))
-      .map((d) => ({ value: d.deviceId, label: d.deviceLabel }));
+      .map((d) => ({ value: d.deviceId, label: deviceName(t, d) }));
 
   const devices = (kind: 'inputDevices' | 'outputDevices', name: string) => {
     const isInput = kind === 'inputDevices';
@@ -94,9 +95,11 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
               value=''
               options={[{ value: '', label: t('settingsAddDevice') }, ...choices]}
               onChange={(id) => {
-                const found = choices.find((c) => c.value === id);
+                const cache = settings[isInput ? 'inputDevicesCache' : 'outputDevicesCache'] ?? [];
+                const found = cache.find((d) => d.deviceId === id);
                 if (!found) return;
-                list.push({ deviceId: id, deviceLabel: found.label, deviceVolume: 100, isInput, ...(isInput && { denoiser: false }) });
+                // the name of the system is what is saved, not the one shown
+                list.push({ deviceId: id, deviceLabel: found.deviceLabel, deviceVolume: 100, isInput, ...(isInput && { denoiser: false }) });
                 updateSettings();
               }}
             />

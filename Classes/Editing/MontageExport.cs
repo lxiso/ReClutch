@@ -48,7 +48,7 @@ namespace RePlays.Editing {
                 if (!probes.TryGetValue(clip.Path, out var probe) || probe == null || !probe.Ok || !(probe.FormatDuration > 0)) return Bad(MontageReasons.Unreadable);
                 if (!probe.HasVideo) return Bad(MontageReasons.NoVideo);
                 double end = Math.Min(clip.End, probe.FormatDuration);
-                int frames = (int)Math.Round((end - clip.Start) * MontageArgs.Fps, MidpointRounding.AwayFromZero);
+                int frames = MontageArgs.Frames(end - clip.Start);
                 if (!(clip.Start >= 0) || frames < 1) return Bad(MontageReasons.OutOfRange);
                 // a stream the file does not have is not heard
                 var tracks = clip.Tracks?.Where(t => probe.AudioStreams == null ? probe.HasAudio && t.Index == 0 : t.Index < probe.AudioStreams.Count).Where(t => t.Volume > 0).ToList();
@@ -64,7 +64,7 @@ namespace RePlays.Editing {
             int head = 0;
             for (int i = 0; i < whole.Count; i++) {
                 var piece = whole[i];
-                int tail = i + 1 == whole.Count ? 0 : Math.Min((int)Math.Round(fades[i] * MontageArgs.Fps), Math.Min(piece.Frames, whole[i + 1].Frames) / 2);
+                int tail = i + 1 == whole.Count ? 0 : MontageArgs.Overlap(fades[i], piece.Frames, whole[i + 1].Frames);
                 MontagePiece Part(int from, int frames) => piece with { Start = piece.Start + (double)from / MontageArgs.Fps, Frames = frames };
                 if (piece.Frames - head - tail > 0) pieces.Add(Part(head, piece.Frames - head - tail));
                 if (tail > 0) pieces.Add(Part(piece.Frames - tail, tail) with { Into = whole[i + 1] with { Frames = tail } });
@@ -81,6 +81,12 @@ namespace RePlays.Editing {
     public static class MontageArgs {
         public const int Fps = 60;
         public const int SampleRate = 48000;
+
+        // how many frames an excerpt lasts, and how many it shares with the next: a dissolve takes no more than half of either.
+        // The editor counts the same way (framesOf and overlapFrames in ClientApp/src/helpers/montage.ts)
+        public static int Frames(double seconds) => (int)Math.Round(seconds * Fps, MidpointRounding.AwayFromZero);
+        public static int Overlap(double fadeSec, int frames, int next) => Math.Min(Frames(fadeSec), Math.Min(frames, next) / 2);
+
         const int SamplesPerFrame = SampleRate / Fps;
         // what the join weighs in the progress: it copies, so it takes far less than the encoding
         const double JoinWeight = 0.05;
