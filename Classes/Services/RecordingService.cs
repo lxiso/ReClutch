@@ -57,7 +57,15 @@ namespace RePlays.Services {
 
             ActiveRecorder = new LibObsRecorder();
             Logger.WriteLine("Creating a new ActiveRecorder");
-            await Task.Run(() => ActiveRecorder.Start());
+            try {
+                await Task.Run(() => ActiveRecorder.Start());
+            }
+            catch (Exception e) {
+                // without the recorder the library, the player and the editor still work
+                Logger.WriteLine("The recorder could not start: " + e);
+                WebMessage.DisplayModal(T("The recorder could not start, so nothing is being recorded. Details were written to the logs."), T("Recording Error"), "warning");
+                return;
+            }
             //Update user settings
             WebMessage.SendMessage(GetUserSettings());
             await Task.Run(() => DetectionService.CheckTopLevelWindows());
@@ -74,7 +82,7 @@ namespace RePlays.Services {
             // the monitor source of the desktop is the Windows one; on Linux its id is not verified
             if (!ProfileService.IsWindows) return;
             if (settings.recordingMode is not ("automatic" or "whitelist")) return;
-            if (IsRecording || IsPreRecording) return;
+            if (IsRecording || IsPreRecording || IsStopping) return;
             currentSession = new Session(0, 0, "Desktop", null, forceDisplayCapture: true) { IsIdle = true };
             Logger.WriteLine("Starting the desktop capture, no game is running");
             StartRecording(false);
@@ -155,64 +163,103 @@ namespace RePlays.Services {
 
             FileFormat currentFileFormat = SettingsService.Settings.captureSettings.fileFormat ?? (new FileFormat("mp4", "MP4 (.mp4)", true));
             Logger.WriteLine($"Output file format: " + currentFileFormat.ToString());
-            currentSession.VideoSavePath = Path.Join(dir, videoNameTimeStamp + "-ses." + currentFileFormat.GetFileExtension());
+            string videoPath = Path.Join(dir, videoNameTimeStamp + "-ses." + currentFileFormat.GetFileExtension());
+            // two files in the same second (a restart right after a start): the recorder would write over the first one
+            for (int n = 2; File.Exists(videoPath); n++) videoPath = Path.Join(dir, $"{videoNameTimeStamp}_{n}-ses.{currentFileFormat.GetFileExtension()}");
+            currentSession.VideoSavePath = videoPath;
             return true;
         }
 
         //[STAThread]
         public static async void StartRecording(bool manual) {
-            if (IsRecording || IsPreRecording) {
+            // the detection runs before the recorder is ready, and what is open by then is looked for again once it is
+            if (ActiveRecorder?.Ready != true) {
+                Logger.WriteLine("Cannot start recording, the recorder is not ready");
+                return;
+            }
+            if (!transitions.TryBeginStart()) {
+                if (transitions.State == RecordingState.Stopping) windowsMissed = true;
                 Logger.WriteLine($"Cannot start recording, already recording [{currentSession.Pid}][{currentSession.GameTitle}]");
                 return;
             }
 
             IsPreRecording = true;
-            bool result = true;
-
-            if (manual) result = HandleManualRecord();
-            if (result) result = await GetGoodWindowHandle();
-            if (result) result = SetSessionDetails();
-            if (result) result = await ActiveRecorder.StartRecording();
-            Logger.WriteLine("Start Success: " + result);
-            Logger.WriteLine("Still allowed to record: " + (!IsRecording && result));
-            if (!IsRecording && result) {
-                Logger.WriteLine("Current Session PID: " + currentSession.Pid);
-
-                startTime = DateTime.Now;
-                HighlightService.ResetSession();
-                ClipRequestService.Reset();
-                SourceSwitchService.OnSessionStarted();
-                recordingTimer.Elapsed += OnTimedEvent;
-                recordingTimer.Start();
-
-                Logger.WriteLine($"Start Recording: {currentSession.Pid}, {currentSession.GameTitle}");
-                IsRecording = true;
-                IsPreRecording = false;
-                if (manual) StoppedByUser.Release(currentSession.Pid);
-                GameInFocus = true;
-
-                if (SettingsService.Settings.captureSettings.useRecordingStartSound) {
-                    Functions.PlaySound(Functions.GetResourcesFolder() + "start_recording.wav");
-                }
-                if (RestartPending) {
-                    RestartPending = false;
-                    RestartRecording();
-                }
+            lostWhileStarting = null;
+            bool result = false;
+            try {
+                result = !manual || HandleManualRecord();
+                if (result) result = await GetGoodWindowHandle();
+                if (result) result = SetSessionDetails();
+                if (result) result = await ActiveRecorder.StartRecording();
+                Logger.WriteLine("Start Success: " + result);
+                if (result) OnStarted(manual);
             }
-            if (!result) {
-                // recorder failed to start properly so lets restart the currentSession Pid
-                currentSession.Pid = 0;
+            catch (Exception e) {
+                Logger.WriteLine("Could not start the recording: " + e);
             }
+            // recorder failed to start properly so lets restart the currentSession Pid
+            if (!result) currentSession.Pid = 0;
+            transitions.EndStart(result);
             IsPreRecording = false;
+            if (!result) return;
+
+            // what happened while it started, when there was nothing to stop or to restart yet
+            if (!GameIsRunning()) StopRecording();
+            else if (lostWhileStarting is long code) OnOutputLost(code);
+            else if (RestartPending) {
+                RestartPending = false;
+                RestartRecording();
+            }
         }
 
+        private static void OnStarted(bool manual) {
+            startTime = DateTime.Now;
+            IsRecording = true;
+            HighlightService.ResetSession();
+            ClipRequestService.Reset();
+            SourceSwitchService.OnSessionStarted();
+            recordingTimer.Elapsed -= OnTimedEvent;
+            recordingTimer.Elapsed += OnTimedEvent;
+            recordingTimer.Start();
+
+            Logger.WriteLine($"Start Recording: {currentSession.Pid}, {currentSession.GameTitle}");
+            if (manual) StoppedByUser.Release(currentSession.Pid);
+            GameInFocus = true;
+
+            if (SettingsService.Settings.captureSettings.useRecordingStartSound) {
+                Functions.PlaySound(Functions.GetResourcesFolder() + "start_recording.wav");
+            }
+        }
+
+        // the desktop and a game whose process is not known have nothing to look at
+        private static bool GameIsRunning() => currentSession.Pid == 0 || ProcessLiveness.IsRunning(currentSession.Pid);
+
+        private static long lastGameCheck;
+
         private static void OnTimedEvent(object source, ElapsedEventArgs e) {
-            if (!IsStopping) {
-                WebMessage.DisplayToast("Recording", currentSession.GameTitle, "", "none", GetTotalRecordingTimeInSeconds());
+            if (IsStopping) return;
+            WebMessage.DisplayToast("Recording", currentSession.GameTitle, "", "none", GetTotalRecordingTimeInSeconds());
+
+            // the notice of Windows that a process ended can be lost, and the recording would go on without its game
+            long now = Environment.TickCount64;
+            if (now - lastGameCheck < 5000) return;
+            lastGameCheck = now;
+            if (transitions.State == RecordingState.Recording && !GameIsRunning()) {
+                Logger.WriteLine("The game is no longer running, stopping the recording");
+                StopRecording();
             }
         }
 
         public static readonly StoppedGames StoppedByUser = new();
+
+        // the starts, stops and restarts, one at a time
+        private static readonly RecordingTransitions transitions = new(e => Logger.WriteLine("The recording could not be stopped or restarted cleanly: " + e));
+        // the game of this session does not start again by itself: the user stopped it, or it cannot be recorded now
+        private static volatile bool holdGame;
+        // a window opened while the recording was ending, and no other event will tell of it
+        private static volatile bool windowsMissed;
+
+        public static void WindowOpenedWhileStopping() => windowsMissed = true;
 
         public static async void StopRecording(bool user = false) {
             await StopRecordingAsync(user);
@@ -220,70 +267,132 @@ namespace RePlays.Services {
 
         public static async Task StopRecordingAsync(bool user = false) {
             RestartPending = false;
-            if (!IsRecording) {
-                Logger.WriteLine($"Cannot stop recording, no recording in progress");
-                return;
-            }
-            IsStopping = true;
-
-            // a replay buffer recording writes no file when it stops, so the auto clips that are
-            // still waiting for their window (the game closed, or the user stopped) are saved first
-            await HighlightService.FlushAsync(user ? FlushReason.Stopped : FlushReason.GameClosed);
-
-            bool error = await ActiveRecorder.StopRecording();
-
-            if (error) {
-                Logger.WriteLine("Warning: ActiveRecorder did not successfully stopped recording!");
-            }
-
-            if (user) {
+            if (user && IsRecording) {
                 Logger.WriteLine("User-initiated stop recording.");
+                holdGame = true;
             }
+            if (!await transitions.StopAsync(EndRecordingAsync)) {
+                holdGame = false;
+                Logger.WriteLine("Cannot stop recording, no recording in progress");
+            }
+        }
 
-            if (IsRecording || user || error) {
+        // closes what is open and ends the session. On the thread pool: a stop can be asked for from a thread of libobs, which
+        // cannot wait for itself
+        private static Task EndRecordingAsync() => Task.Run(async () => {
+            IsStopping = true;
+            bool hold = false;
+            try {
+                // a replay buffer recording writes no file when it stops, so the auto clips that are
+                // still waiting for their window (the game closed, or the user stopped) are saved first
+                await HighlightService.FlushAsync(holdGame ? FlushReason.Stopped : FlushReason.GameClosed);
+
+                bool error = await ActiveRecorder.StopRecording();
+                if (error) Logger.WriteLine("Warning: ActiveRecorder did not successfully stopped recording!");
+            }
+            finally {
                 recordingTimer.Elapsed -= OnTimedEvent;
                 recordingTimer.Stop();
                 Logger.WriteLine($"Stop Recording: {currentSession.Pid}, {currentSession.GameTitle}");
                 // before IsRecording changes: from there on an event of the window could start it again
-                if (user) StoppedByUser.Stop(currentSession.Pid, currentSession.Exe);
+                hold = holdGame;
+                holdGame = false;
+                if (hold) StoppedByUser.Stop(currentSession.Pid, currentSession.Exe);
                 currentSession.Pid = 0;
                 WebMessage.DestroyToast("Recording");
                 IsRecording = false;
                 IsStopping = false;
                 SourceSwitchService.OnSessionEnded();
                 HighlightService.EndSession();
+            }
+            _ = AfterRecordingAsync();
+        });
+
+        // apart from the stop, so that a game that opens now does not wait for the cleanup of the disk
+        private static async Task AfterRecordingAsync() {
+            try {
+                await Task.Delay(500);
+                if (windowsMissed) {
+                    windowsMissed = false;
+                    DetectionService.CheckTopLevelWindows();
+                }
                 StorageService.ManageStorage();
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Failed after the end of a recording: " + e);
             }
         }
 
         public static async void RestartRecording() {
-            if (!IsRecording || IsRestarting) {
-                Logger.WriteLine($"Cannot restart recording, no recording in progress or already restarting [{currentSession.Pid}][{currentSession.GameTitle}]");
+            RestartPending = false;
+            if (!IsRecording) {
+                Logger.WriteLine("Cannot restart recording, no recording in progress");
                 return;
             }
-            IsRestarting = true;
-            RestartPending = false;
-
-            // the new file measures its time from a new startTime, so what is waiting is saved before
-            await HighlightService.FlushAsync(FlushReason.Restart);
-
-            bool stopResultError = await ActiveRecorder.StopRecording();
-            bool newSession = SetSessionDetails();
-            bool startResult = false;
-            if (newSession) startResult = await ActiveRecorder.StartRecording();
-
-            if (!stopResultError && startResult) {
-                // The restart writes to a new video file, so timestamps (bookmarks, toast
-                // timer) must be measured from now - not from the original session start.
-                startTime = DateTime.Now;
-                HighlightService.ResetSession();
-                Logger.WriteLine("Recording restart successful");
-            }
-            else {
-                Logger.WriteLine($"Issue trying to restart recording. Could stop {!stopResultError}, could start {startResult}");
-                StopRecording(); //Better to fully stop than end in a limbo state
-            }
+            // off the thread of libobs that found the new size
+            bool restarted = await Task.Run(() => transitions.RestartAsync(
+                async () => {
+                    IsRestarting = true;
+                    // the new file measures its time from a new startTime, so what is waiting is saved before
+                    await HighlightService.FlushAsync(FlushReason.Restart);
+                    return !await ActiveRecorder.StopRecording();
+                },
+                async () => {
+                    lostWhileStarting = null;
+                    if (!SetSessionDetails() || !await ActiveRecorder.StartRecording()) return false;
+                    // The restart writes to a new video file, so timestamps (bookmarks, toast
+                    // timer) must be measured from now - not from the original session start.
+                    startTime = DateTime.Now;
+                    HighlightService.ResetSession();
+                    return true;
+                },
+                () => {
+                    IsRestarting = false;
+                    return EndRecordingAsync();
+                }));
             IsRestarting = false;
+            Logger.WriteLine(restarted ? "Recording restart successful" : "The recording was not restarted");
+            if (restarted && lostWhileStarting is long code) OnOutputLost(code);
+        }
+
+        private static DateTime? lastLost;
+        // the code (a long) of an output that ended before the start was complete
+        private static volatile object lostWhileStarting;
+
+        // the output ended and nobody asked it to: from here on nothing is being recorded, whatever the window says
+        public static void OnOutputLost(long code) {
+            var state = transitions.State;
+            if (state is RecordingState.Starting or RecordingState.Restarting) {
+                lostWhileStarting = code;
+                return;
+            }
+            lostWhileStarting = null;
+            if (state != RecordingState.Recording) return;
+
+            string path = currentSession.VideoSavePath;
+            long? free = null;
+            try {
+                free = new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace;
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Could not read the free disk space: " + e.Message);
+            }
+            var action = LostOutputPolicy.Decide(code, free, DateTime.Now - lastLost);
+            lastLost = DateTime.Now;
+            Logger.WriteLine($"The recording ended by itself (code {code}, {free} bytes free): {action}");
+            if (action == LostOutputAction.Restart) {
+                RestartRecording();
+                return;
+            }
+            string message = action == LostOutputAction.StopDiskFull
+                ? T("No space left on drive {0}:. Free up some space by deleting files you do not need.", path[..1])
+                : T("The recording stopped because of an error. What was recorded until then was kept. Details were written to the logs.");
+            string title = action == LostOutputAction.StopDiskFull ? T("Unable to save video") : T("Recording Error");
+            // the game is on screen, so the window is probably not
+            Notify.TryBalloon(title, message);
+            WebMessage.DisplayModal(message, title, "warning");
+            holdGame = true;
+            StopRecording();
         }
 
         public static void LostFocus() {

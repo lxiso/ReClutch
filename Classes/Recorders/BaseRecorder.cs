@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 namespace RePlays.Recorders {
     public abstract class BaseRecorder {
         public abstract void Start();
+        // false until Start has finished: nothing can be recorded before
+        public virtual bool Ready => true;
         public abstract Task<bool> StartRecording();
         public abstract Task<bool> StopRecording();
         public abstract void LostFocus();
