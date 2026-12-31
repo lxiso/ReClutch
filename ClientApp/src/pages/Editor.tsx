@@ -18,7 +18,7 @@ import {
   createProject, editProject, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
 } from '../helpers/montageSession';
 import type { AudioStream } from '../helpers/libraryStreams';
-import { usePlayback } from '../helpers/montagePlayback';
+import { PlaybackClock, useClock, usePlayback } from '../helpers/montagePlayback';
 import { useMusicPlayback } from '../helpers/montageMusic';
 import { titleImage, useTitleCanvas } from '../helpers/montageTitle';
 import { gameLabel } from '../helpers/libraryImport';
@@ -85,6 +85,10 @@ export const EditorProjects: React.FC = () => {
 
 // ---- the editor of one project
 
+const Position: React.FC<{ clock: PlaybackClock; total: number }> = ({ clock: playback, total }) => (
+  <span>{`${useClock(playback, (now) => clock(now.position(), true))} / ${clock(total, true)}`}</span>
+);
+
 export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
@@ -121,6 +125,9 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const title = doc?.title ?? null;
   const titleCanvas = useTitleCanvas(title, doc?.height ?? 1080, doc?.vertical ?? false);
   const selected = clips[preview.index];
+  // told from the moment of the preview, which moves on its own: the page is drawn again when one of these changes
+  const titleShown = useClock(preview.clock, (now) => title !== null && titleIsOver(title, now.position()));
+  const canSplit = useClock(preview.clock, (now) => !!selected && splitClip(clips, selected.key, now.at()) !== clips);
   const durationOf = (clip: MontageClip) => media?.get(clip.mediaId)?.durationSec ?? 0;
   const missing = media ? clips.filter((c) => !there(c)).length : 0;
   const nameOf = (clip: MontageClip) => {
@@ -149,10 +156,15 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingShow]);
 
-  const add = (item: LibraryItem) => {
-    const clip = makeClip(item.id, item.durationSec ?? 0, doc?.vertical);
-    if (clip) edit((list) => addClips(list, [clip]));
-  };
+  const vertical = doc?.vertical;
+  const add = useCallback(
+    (item: LibraryItem) => {
+      const clip = makeClip(item.id, item.durationSec ?? 0, vertical);
+      if (clip) editProject(id, (d) => ({ clips: addClips(d.clips, [clip]) }));
+    },
+    [id, vertical],
+  );
+  const closePicker = useCallback(() => setPicking(false), []);
 
   // the host exports what it has kept: what is not saved yet is saved first
   useEffect(() => {
@@ -280,7 +292,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           full={locked || clips.length >= MAX_CLIPS}
           refreshKey={revision}
           onPick={add}
-          onClose={() => setPicking(false)}
+          onClose={closePicker}
         />
 
         <div className='order-1 flex h-[50vh] min-w-0 flex-none flex-col gap-1 bg-black/90 p-3 text-white md:order-none md:h-auto md:flex-1'>
@@ -290,7 +302,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
               {preview.videos.map((ref, i) => (
                 <video key={i} ref={ref} data-testid={`preview-${i}`} preload='auto' playsInline className={`absolute inset-0 h-full w-full bg-black ${preview.slot === i && canEdit ? '' : 'invisible'}`} />
               ))}
-              {title && <canvas ref={titleCanvas} data-testid='title' className={`pointer-events-none absolute inset-0 z-10 h-full w-full ${titleIsOver(title, preview.position) ? '' : 'invisible'}`} />}
+              {title && <canvas ref={titleCanvas} data-testid='title' className={`pointer-events-none absolute inset-0 z-10 h-full w-full ${titleShown ? '' : 'invisible'}`} />}
             </div>
             {(!selected || (media && !there(selected))) && (
               <div className='absolute inset-0 flex items-center justify-center text-sm text-white/70'>{t(selected ? 'editorClipMissing' : 'editorNoClips')}</div>
@@ -298,7 +310,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           </div>
           <div className='flex flex-none items-center justify-center gap-2'>
             <IconButton icon={preview.playing ? 'pause' : 'play'} label={t(preview.playing ? 'editorPause' : 'editorPlay')} className='hover:!bg-white/15' disabled={clips.length === 0} onClick={preview.toggle} />
-            <span>{`${clock(preview.position, true)} / ${clock(preview.total, true)}`}</span>
+            <Position clock={preview.clock} total={preview.total} />
             <span className='ml-2'>
               <Icon name='volume' />
             </span>
@@ -399,7 +411,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
 
       <section aria-label={t('editorTimeline')} className='order-2 flex flex-none flex-col gap-1 border-t px-4 pb-3 pt-2 md:order-none'>
         <div className='flex flex-wrap items-center'>
-          <button type='button' className='btn btn-quiet px-2' disabled={!selected || locked || splitClip(clips, selected.key, preview.at) === clips} onClick={() => edit((list) => splitClip(list, selected.key, preview.at))}>
+          <button type='button' className='btn btn-quiet px-2' disabled={!canSplit || locked} onClick={() => edit((list) => splitClip(list, selected.key, preview.clock.at()))}>
             <Icon name='split' />
             {t('editorSplit')}
           </button>
@@ -429,7 +441,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
         <MontageTimeline
           clips={clips}
           selected={selected?.key}
-          position={preview.position}
+          clock={preview.clock}
           playing={preview.playing}
           zoom={ZOOMS[zoom]}
           locked={locked}

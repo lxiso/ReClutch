@@ -17,7 +17,7 @@ interface Props {
 }
 
 // The videos of the library, to put in the montage
-export const VideoPicker: React.FC<Props> = ({ className, full, refreshKey, onPick, onClose }) => {
+export const VideoPicker: React.FC<Props> = React.memo(({ className, full, refreshKey, onPick, onClose }) => {
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState('Sessions');
   const [text, setText] = useState('');
@@ -109,6 +109,6 @@ export const VideoPicker: React.FC<Props> = ({ className, full, refreshKey, onPi
       </ul>
     </section>
   );
-};
+});
 
 export default VideoPicker;
